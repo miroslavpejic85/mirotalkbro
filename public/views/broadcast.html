@@ -83,6 +83,12 @@
                 <button id="screenShareStop" class="pulse-bg" type="button" aria-label="Stop screen sharing">
                     <i class="fa-solid fa-circle-stop"></i>
                 </button>
+                <button id="fileShareStart" type="button" aria-label="Stream a video or audio file">
+                    <i class="fas fa-file-video"></i>
+                </button>
+                <button id="fileShareStop" class="pulse-bg" type="button" aria-label="Stop file streaming">
+                    <i class="fa-solid fa-circle-stop"></i>
+                </button>
                 <button id="recordingStart" type="button" aria-label="Start recording">
                     <i class="fas fa-record-vinyl"></i>
                 </button>
@@ -113,6 +119,7 @@
                     <i class="fa-solid fa-sliders"></i>
                 </button>
             </nav>
+            <input id="fileShareInput" type="file" accept="video/*,audio/*" aria-label="Video or audio file" hidden />
             <aside
                 id="broadcasterSettingsForm"
                 class="settings panel-drawer fadeIn"

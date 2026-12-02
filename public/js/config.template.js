@@ -29,6 +29,7 @@ const broadcastSettings = {
         audio: true,
         video: true,
         screenShareStart: true,
+        fileShareStart: true, // stream a local video or audio file
         recordingStart: true,
         messagesOpenForm: true,
         viewersOpenForm: true,
