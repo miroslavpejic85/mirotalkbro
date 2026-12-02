@@ -107,7 +107,7 @@ Open [http://localhost:3016](http://localhost:3016) - done!
 </details>
 
 <details>
-<summary>Camera backgrounds</summary>
+<summary>🖼️ Camera backgrounds</summary>
 
 <br/>
 
@@ -118,7 +118,7 @@ Effects are processed in the broadcaster's browser and appear in the preview, P2
 </details>
 
 <details>
-<summary>File streaming</summary>
+<summary>🎬 File streaming</summary>
 
 <br/>
 
