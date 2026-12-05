@@ -7,6 +7,9 @@ services:
         # "node" user (1000:1000); set this to override with a different uid/gid.
         user: '1000:1000'
         restart: unless-stopped
+        # Increase Node.js header size to handle larger post-quantum OIDC signatures
+        environment:
+            - NODE_OPTIONS=--max-http-header-size=65536
         # The following ports are only required if 'network_mode: host' is NOT enabled.
         # If you enable 'network_mode: host', you can comment out or remove the 'ports' section below.
         # network_mode: 'host'
