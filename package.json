@@ -1,6 +1,6 @@
 {
     "name": "mirotalkbro",
-    "version": "1.4.92",
+    "version": "1.4.93",
     "description": "P2P and SFU WebRTC audio, video and screen live broadcast",
     "main": "app/server.js",
     "scripts": {
@@ -35,7 +35,7 @@
         "helmet": "^8.3.0",
         "httpolyglot": "0.1.2",
         "js-yaml": "^5.5.0",
-        "mediasoup": "^3.33.0",
+        "mediasoup": "^3.34.0",
         "mediasoup-client": "^3.26.0",
         "socket.io": "^4.8.4",
         "swagger-ui-express": "5.0.1",
