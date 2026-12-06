@@ -6,9 +6,9 @@
 
 <h1 align="center">MiroTalk BRO - Open Source Self-Hosted WebRTC Live Broadcasting Platform</h1>
 
-<h3 align="center">
-WebRTC live broadcasting for real-time video, audio, and screen streaming to connected viewers.
-</h3>
+<p align="center">
+<strong>WebRTC live broadcasting for real-time video, audio, and screen streaming to connected viewers.</strong>
+</p>
 
 <br />
 
