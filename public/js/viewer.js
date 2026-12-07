@@ -325,7 +325,12 @@ async function performSfuJoinBroadcast() {
                 return;
             }
             if (!sfuDevice) sfuDevice = new mediasoupClient.Device();
-            const { rtpCapabilities } = await sfuSocketRequest('sfu-getRtpCapabilities', broadcastID);
+            const { rtpCapabilities, notLive } = await sfuSocketRequest('sfu-getRtpCapabilities', broadcastID);
+            if (notLive) {
+                // Wait for the 'broadcaster' event to join
+                sfuJoined = false;
+                return;
+            }
             await sfuDevice.load({ routerRtpCapabilities: rtpCapabilities });
             console.log('SFU Device loaded', { loaded: sfuDevice.loaded });
         }

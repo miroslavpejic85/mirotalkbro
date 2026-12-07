@@ -722,10 +722,16 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
         try {
             if (!isValidBroadcastID(broadcastID)) throw new Error('Invalid broadcast ID');
             let room = getRoom(broadcastID);
+            const isRegisteredBroadcaster = socket.data.sfuBroadcasterIds?.has(broadcastID);
+            if (!room && !isRegisteredBroadcaster && socket.data.sfuViewerIds?.has(broadcastID)) {
+                // Viewer arrived before the broadcaster went live: it will rejoin on the 'broadcaster' event
+                log.debug('sfu-getRtpCapabilities broadcast not live yet', { broadcastID });
+                return callback({ notLive: true });
+            }
             if (!room) {
                 requireRegisteredBroadcaster(socket, broadcastID);
                 room = await getOrCreateRoom(broadcastID);
-            } else if (!socket.data.sfuBroadcasterIds?.has(broadcastID)) {
+            } else if (!isRegisteredBroadcaster) {
                 requireRoomMember(socket, room, broadcastID);
             }
             callback({ rtpCapabilities: room.router.rtpCapabilities });
