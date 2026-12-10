@@ -1051,10 +1051,11 @@ function toggleFullScreen() {
 }
 
 function handleZoom(e) {
+    // Tilt-wheel / horizontal swipe (deltaY 0) must not zoom; leave it to native horizontal scrolling
+    if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault();
     if (!video.srcObject || !viewerSettings.options.zoom_video) return;
-    const delta = e.wheelDelta ? e.wheelDelta : -e.deltaY;
-    delta > 0 ? (zoom *= 1.2) : (zoom /= 1.2);
+    e.deltaY < 0 ? (zoom *= 1.2) : (zoom /= 1.2);
     if (zoom < 1) zoom = 1;
     video.style.scale = zoom;
 }
