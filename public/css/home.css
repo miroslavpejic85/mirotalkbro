@@ -70,6 +70,28 @@
     height: 36px;
 }
 
+.brand-logo {
+    position: relative;
+    display: inline-flex;
+    flex: 0 0 auto;
+}
+
+/* Seasonal hat, tilted over the top-left of the logo */
+.santa-hat {
+    position: absolute;
+    top: -20px;
+    left: -11px;
+    width: 34px;
+    height: 30px;
+    transform: rotate(-16deg);
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+    pointer-events: none;
+}
+
+.santa-hat[hidden] {
+    display: none;
+}
+
 .intro-copy {
     margin: 106px 0 0;
     max-width: 520px;

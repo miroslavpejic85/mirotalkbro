@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.4.98
+ * @version 1.5.00
  */
 
 require('dotenv').config();
@@ -33,7 +33,7 @@ const { applyEmbedHeaders, embedAllowedOrigins, embedCsp } = require('./middlewa
 const packageJson = require('../package.json');
 
 const logs = require('./logs');
-const { applySnowSection } = require('./snow');
+const { applySantaHatSection } = require('./santaHat');
 const log = new logs('server');
 
 const broadcasters = {}; // collect broadcasters grouped by socket.id
@@ -246,15 +246,16 @@ const isFile = (filePath) => {
     }
 };
 
-// Serve home.html with the {{APP_VERSION}} placeholder replaced and SHOW_SNOW applied (cached after first read)
+// Serve home.html with the {{APP_VERSION}} placeholder replaced and SHOW_SANTA_HAT applied (cached after first read)
 const appVersion = `v${packageJson.version}`;
-const snowEnabled = getEnvBoolean(process.env.SHOW_SNOW, true);
+// SHOW_SNOW is the legacy name of this toggle (the snow effect was replaced by the hat)
+const santaHatEnabled = getEnvBoolean(process.env.SHOW_SANTA_HAT ?? process.env.SHOW_SNOW, true);
 let homeHtmlCache = null;
 const sendHome = (res) => {
     if (!homeHtmlCache) {
-        homeHtmlCache = applySnowSection(
+        homeHtmlCache = applySantaHatSection(
             fs.readFileSync(html.home, 'utf8').replace(/{{APP_VERSION}}/g, appVersion),
-            snowEnabled
+            santaHatEnabled
         );
     }
     return res.type('html').send(homeHtmlCache);

@@ -36,18 +36,25 @@
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link rel="stylesheet" href="../css/common.css" />
         <link rel="stylesheet" href="../css/home.css" />
-        <!-- SNOW_START -->
-        <link rel="stylesheet" href="../css/snow.css" />
-        <!-- SNOW_END -->
     </head>
     <body class="home-page">
-        <!-- SNOW_START -->
-        <div id="snow-container" aria-hidden="true"></div>
-        <!-- SNOW_END -->
         <main class="home-shell fadeIn">
             <section class="home-intro" aria-labelledby="homeTitle">
                 <div class="brand">
-                    <img src="../assets/images/mirotalk-icon.png" alt="" />
+                    <span class="brand-logo">
+                        <img src="../assets/images/mirotalk-icon.png" alt="" />
+                        <!-- SANTA_HAT_START -->
+                        <svg id="santaHat" class="santa-hat" viewBox="0 0 64 56" aria-hidden="true" hidden>
+                            <path
+                                fill="#d62f2f"
+                                d="M9 42C12 25 25 9 44 8c9-.5 14 5 12 15-4-5-9-6-13-2-3 3-3 10 0 21z"
+                            />
+                            <path fill="#a81f24" d="M43 21c-3 3-3 10 0 21h-9c-1-9 1-17 9-21z" />
+                            <rect x="4" y="39" width="46" height="13" rx="6.5" fill="#f5f5f5" />
+                            <circle cx="56" cy="24" r="7" fill="#f5f5f5" />
+                        </svg>
+                        <!-- SANTA_HAT_END -->
+                    </span>
                     <span id="appName">MiroTalk BRO</span>
                 </div>
                 <div class="intro-copy">
@@ -158,9 +165,9 @@
         <script defer src="../js/utils.js"></script>
         <script defer src="../js/appSwitcher.js"></script>
         <script defer src="../js/home.js"></script>
-        <!-- SNOW_START -->
-        <script defer src="../js/snow.js"></script>
-        <!-- SNOW_END -->
+        <!-- SANTA_HAT_START -->
+        <script defer src="../js/santa-hat.js"></script>
+        <!-- SANTA_HAT_END -->
         <script async src="../js/stats.js"></script>
     </body>
 </html>
