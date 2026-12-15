@@ -1068,9 +1068,10 @@ function toggleVideo() {
 // Handle share screen
 // =====================================================
 
-const screenShareSupported =
-    !isMobileDevice &&
-    !!(navigator.getDisplayMedia || (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia));
+const screenShareSupported = !!(
+    navigator.getDisplayMedia ||
+    (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)
+);
 
 if (screenShareSupported) {
     screenShareStart.addEventListener('click', toggleScreen);
