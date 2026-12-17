@@ -158,7 +158,7 @@ function loadBroadcasterToolTip() {
         { element: fullScreenOff, text: 'Disable full screen', position: 'top' },
         { element: settingsBtn, text: 'Toggle settings', position: 'top' },
         { element: toggleSettingsBtn, text: 'Toggle settings', position: 'top' },
-        { element: messagesClean, text: 'Clean messages', position: 'top' },
+        { element: messagesClean, text: 'Clear messages', position: 'top' },
         { element: messagesSave, text: 'Save messages', position: 'top' },
         { element: messagesOpenViewersForm, text: 'Toggle viewers', position: 'top' },
         { element: messagesCloseForm, text: 'Close', position: 'top' },
@@ -1418,8 +1418,8 @@ function cleanMessages() {
     if (allMessages.length != 0) {
         return Swal.fire({
             position: 'top',
-            title: 'Clean up',
-            text: 'Do you want to clean up all the messages?',
+            title: 'Clear messages',
+            text: 'Do you want to clear all the messages?',
             showDenyButton: true,
             confirmButtonText: `Yes`,
             denyButtonText: `No`,

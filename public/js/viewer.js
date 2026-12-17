@@ -828,8 +828,8 @@ function cleanViewerMessages() {
     if (allViewerMessages.length !== 0) {
         return Swal.fire({
             position: 'top',
-            title: 'Clean up',
-            text: 'Do you want to clean up all the messages?',
+            title: 'Clear messages',
+            text: 'Do you want to clear all the messages?',
             showDenyButton: true,
             confirmButtonText: 'Yes',
             denyButtonText: 'No',
