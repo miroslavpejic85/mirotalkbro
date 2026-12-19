@@ -37,7 +37,7 @@
 
 <p align="center">
     <a href="https://bro.mirotalk.com">
-        <img src="https://docs.mirotalk.com/images/mirotalk/bro.png" alt="MiroTalk BRO - WebRTC Live Broadcast">
+        <img src="public/assets/images/bro.png" alt="MiroTalk BRO - WebRTC Live Broadcast">
     </a>
 </p>
 
