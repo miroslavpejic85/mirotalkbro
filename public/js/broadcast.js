@@ -29,8 +29,7 @@ const settingsVideoPreview = document.getElementById('settingsVideoPreview');
 const settingsVideoPreviewVideo = document.getElementById('settingsVideoPreviewVideo');
 const settingsFullScreenQuery = window.matchMedia('(max-width: 768px)');
 
-const copyRoom = document.getElementById('copyRoom');
-const shareRoom = document.getElementById('shareRoom');
+const inviteBtn = document.getElementById('inviteBtn');
 const enableAudio = document.getElementById('enableAudio');
 const disableAudio = document.getElementById('disableAudio');
 const videoBtn = document.getElementById('videoBtn');
@@ -140,8 +139,7 @@ if (dark) body.classList.toggle('dark');
 
 function loadBroadcasterToolTip() {
     const broadcastTooltips = [
-        { element: copyRoom, text: 'Copy and share room URL', position: 'top' },
-        { element: shareRoom, text: 'Share room URL', position: 'top' },
+        { element: inviteBtn, text: 'Invite viewers', position: 'top' },
         { element: enableAudio, text: 'Enable audio', position: 'top' },
         { element: disableAudio, text: 'Disable audio', position: 'top' },
         { element: videoBtn, text: 'Toggle video', position: 'top' },
@@ -884,13 +882,16 @@ function sendToViewersDataChannel(method, action = {}, peerId = '*') {
 // Handle element display
 // =====================================================
 
+// Old configs had separate copyRoom / shareRoom buttons, now merged into a single Invite button
+const inviteEnabled =
+    broadcastSettings.buttons.invite ?? (broadcastSettings.buttons.copyRoom || broadcastSettings.buttons.shareRoom);
+
 elementDisplay(fullScreenOff, false);
 elementDisplay(recordingLabel, false);
 elementDisplay(recordingStop, false);
 elementDisplay(screenShareStop, false);
 elementDisplay(fileShareStop, false);
-elementDisplay(copyRoom, broadcastSettings.buttons.copyRoom);
-elementDisplay(shareRoom, broadcastSettings.buttons.shareRoom);
+elementDisplay(inviteBtn, inviteEnabled);
 elementDisplay(disableAudio, broadcastSettings.buttons.audio);
 elementDisplay(enableAudio, broadcastSettings.buttons.audio && false);
 elementDisplay(videoBtn, broadcastSettings.buttons.video);
@@ -1011,18 +1012,11 @@ function handleZoom(e, video) {
 }
 
 // =====================================================
-// Handle copy room url
+// Handle invite viewers
 // =====================================================
 
-copyRoom.addEventListener('click', copyRoomURL);
-
-// =====================================================
-// Handle share room
-// =====================================================
-
-navigator.share
-    ? shareRoom.addEventListener('click', shareRoomNavigator)
-    : shareRoom.addEventListener('click', shareRoomQR);
+inviteBtn.addEventListener('click', toggleShareCard);
+initShareCard();
 
 // =====================================================
 // Handle audio
@@ -1529,6 +1523,7 @@ function searchViewer() {
 function addViewer(id, username, stream = null) {
     connectedViewers[id] = username;
     console.log('ConnectedViewers', { connected: username, connectedViewers: connectedViewers });
+    hideShareCard();
 
     const existing = document.getElementById(id);
     if (existing) viewersTable.removeChild(existing);
@@ -2109,6 +2104,11 @@ audioOutputTestBtn.onclick = () => {
 };
 
 async function startBroadcasterSession() {
+    await setupBroadcasterSession();
+    if (inviteEnabled && !Object.keys(connectedViewers).length) showShareCard();
+}
+
+async function setupBroadcasterSession() {
     if (broadcastingMode !== 'sfu') {
         await getStream();
         await getDevices().then(gotDevices);

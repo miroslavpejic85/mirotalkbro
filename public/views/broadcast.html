@@ -66,9 +66,15 @@
                 >REC <span id="recordingTime">0S</span></label
             >
             <nav id="broadcastButtons" class="broadcast-buttons control-dock" aria-label="Broadcast controls">
-                <button id="copyRoom" type="button" aria-label="Copy room URL"><i class="fas fa-copy"></i></button>
-                <button id="shareRoom" type="button" aria-label="Share room URL">
-                    <i class="fas fa-share-alt"></i>
+                <button
+                    id="inviteBtn"
+                    class="invite-btn"
+                    type="button"
+                    aria-label="Invite viewers"
+                    aria-controls="shareCard"
+                    aria-expanded="false"
+                >
+                    <i class="fas fa-user-plus"></i>
                 </button>
                 <button id="disableAudio" type="button" aria-label="Disable audio">
                     <i class="fas fa-microphone"></i>
@@ -119,6 +125,39 @@
                     <i class="fa-solid fa-sliders"></i>
                 </button>
             </nav>
+            <section id="shareCard" class="share-card" aria-labelledby="shareCardTitle" hidden>
+                <header class="share-card-header">
+                    <h2 id="shareCardTitle">Your broadcast is live</h2>
+                    <button id="shareCardClose" class="share-card-icon-btn" type="button" aria-label="Close">
+                        <i class="fas fa-xmark" aria-hidden="true"></i>
+                    </button>
+                </header>
+                <button id="shareCardInvite" class="share-card-invite" type="button">
+                    <i class="fas fa-user-plus" aria-hidden="true"></i>
+                    <span>Invite viewers</span>
+                </button>
+                <p class="share-card-text">Or share this link with people you want to watch your broadcast</p>
+                <div class="share-card-link">
+                    <span id="shareCardUrl"></span>
+                    <button id="shareCardCopy" class="share-card-icon-btn" type="button" aria-label="Copy viewer link">
+                        <i class="fas fa-copy" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        id="shareCardQrToggle"
+                        class="share-card-icon-btn share-card-qr-toggle"
+                        type="button"
+                        aria-label="Show a QR code for the viewer link"
+                        aria-controls="shareCardQr"
+                        aria-expanded="false"
+                    >
+                        <i class="fas fa-qrcode" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <figure id="shareCardQr" class="share-card-qr" hidden>
+                    <canvas id="qrRoom" aria-label="QR code for the viewer link" role="img"></canvas>
+                    <figcaption>Scan with your phone to watch</figcaption>
+                </figure>
+            </section>
             <input id="fileShareInput" type="file" accept="video/*,audio/*" aria-label="Video or audio file" hidden />
             <aside
                 id="broadcasterSettingsForm"

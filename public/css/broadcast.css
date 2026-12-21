@@ -181,11 +181,181 @@
     background: var(--surface-hover);
 }
 
-/* QR Container */
-.qrRoomContainer {
+/* "Your broadcast is live" share card; bottom is set in JS to sit above the control dock */
+.share-card {
+    position: fixed;
+    left: var(--space-md);
+    bottom: 96px;
+    z-index: 30;
     display: flex;
-    justify-content: center;
+    box-sizing: border-box;
+    width: min(360px, calc(100vw - 32px));
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 20px 20px;
+    color: var(--text-color);
+    background: var(--surface-color);
+    border: var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow-xl);
+    animation: share-card-in 0.2s ease-out;
+}
+
+.share-card[hidden],
+.share-card-qr[hidden] {
+    display: none;
+}
+
+.share-card-header {
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.share-card-header h2 {
+    margin: 0;
+    font-size: var(--font-lg);
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.share-card-icon-btn {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    box-shadow: none;
+    cursor: pointer;
+    transition:
+        background var(--transition-fast),
+        color var(--transition-fast);
+}
+
+.share-card-icon-btn:hover {
+    color: var(--text-color);
+    background: var(--surface-hover);
+    box-shadow: none;
+    transform: none;
+}
+
+.share-card-icon-btn.copied {
+    color: var(--success-color);
+}
+
+.share-card-icon-btn.active {
+    color: var(--accent-color);
+}
+
+.share-card-invite {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px 10px 16px;
+    color: #fff;
+    background: var(--accent-color);
+    border: 0;
+    border-radius: var(--border-radius-full);
+    box-shadow: none;
+    font-size: var(--font-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.share-card-invite:hover {
+    background: var(--accent-hover);
+    box-shadow: none;
+    transform: none;
+}
+
+.share-card-text {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--font-sm);
+    line-height: 1.45;
+}
+
+.share-card-link {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 4px 4px 14px;
+    background: var(--surface-muted);
+    border-radius: var(--border-radius);
+}
+
+.share-card-link span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-sm);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    user-select: all;
+}
+
+.share-card-qr {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+}
+
+/* Dark modules on white whatever the theme: inverted codes don't scan with every phone camera */
+#qrRoom {
+    width: 168px;
+    height: 168px;
+    padding: 6px;
+    background: #fff;
+    border-radius: var(--border-radius-md);
+    image-rendering: pixelated;
+}
+
+.share-card-qr figcaption {
+    color: var(--text-secondary);
+    font-size: var(--font-xs);
+}
+
+/* Invite is the main next step: highlighted in the dock */
+.control-dock button.invite-btn {
+    color: var(--accent-color);
+}
+
+/* Scanning your own screen makes no sense on a phone or tablet */
+@media (hover: none) and (pointer: coarse) {
+    .share-card-qr-toggle,
+    .share-card-qr {
+        display: none !important;
+    }
+}
+
+@media (max-width: 560px) {
+    .share-card {
+        left: 12px;
+        right: 12px;
+        width: auto;
+    }
+}
+
+@keyframes share-card-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .share-card {
+        animation: none;
+    }
 }
 
 /* Messages (broadcaster view) */

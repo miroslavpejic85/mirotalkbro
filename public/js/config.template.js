@@ -24,8 +24,7 @@ const homePage = {
 
 const broadcastSettings = {
     buttons: {
-        copyRoom: true,
-        shareRoom: true,
+        invite: true, // "Invite viewers" button and the "Your broadcast is live" share card
         audio: true,
         video: true,
         screenShareStart: true,

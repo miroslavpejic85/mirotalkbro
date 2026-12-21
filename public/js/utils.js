@@ -333,50 +333,115 @@ function saveAllViewers(messages) {
     playSound('download');
 }
 
-function copyRoomURL() {
-    const tmpInput = document.createElement('input');
-    document.body.appendChild(tmpInput);
-    tmpInput.style.display = 'none';
-    tmpInput.value = roomURL;
-    tmpInput.select();
-    tmpInput.setSelectionRange(0, 99999);
-    navigator.clipboard.writeText(tmpInput.value).then(() => {
-        document.body.removeChild(tmpInput);
+// Resolves true when the viewer link was copied to the clipboard
+async function copyRoomURL() {
+    try {
+        await navigator.clipboard.writeText(roomURL);
         popupMessage('toast', 'Invite viewer', 'Viewer invite link copied', 'top', 2000);
-    });
-}
-
-function shareRoomQR() {
-    popupMessage(
-        'clean',
-        'Invite viewers',
-        `<div class="qrRoomContainer">
-            <canvas id="qrRoom"></canvas>
-        </div>
-        <p>No need for apps, simply capture the QR code with your mobile camera Or Invite viewers to join your live broadcast by sending them the following URL</p>
-        <p style="color:#2196f3;">${roomURL}</p>`
-    );
-    makeRoomQR();
+        return true;
+    } catch (err) {
+        console.warn('Clipboard unavailable', err);
+        window.prompt('Copy the viewer link', roomURL);
+        return false;
+    }
 }
 
 function makeRoomQR() {
-    let qr = new QRious({
-        element: document.getElementById('qrRoom'),
-        value: roomURL,
-    });
-    qr.set({
-        size: 256,
-    });
+    new QRious({ element: document.getElementById('qrRoom'), value: roomURL, size: 256 });
 }
 
+// The system share sheet where available (mobile, Safari, Edge), otherwise copy the link
 async function shareRoomNavigator() {
+    if (typeof navigator.share !== 'function') return copyRoomURL();
     try {
-        await navigator.share({ url: roomURL });
+        await navigator.share({ title: 'Watch my live broadcast', url: roomURL });
     } catch (err) {
-        console.error('[Error] navigator share, falling back to QR', err);
-
-        if (!isMobileDevice) shareRoomQR();
+        if (err?.name !== 'AbortError') {
+            console.error('[Error] navigator share', err);
+            copyRoomURL();
+        }
     }
+}
+
+// "Your broadcast is live" card (bottom left, above the control dock), like Google Meet
+function positionShareCard() {
+    const card = document.getElementById('shareCard');
+    const dock = document.getElementById('broadcastButtons');
+    if (!card || !dock || card.hidden) return;
+    const dockTop = dock.getBoundingClientRect().top;
+    card.style.bottom = `${Math.max(12, window.innerHeight - dockTop + 12)}px`;
+}
+
+function showShareCard() {
+    const card = document.getElementById('shareCard');
+    const url = document.getElementById('shareCardUrl');
+    if (!card || !url) return;
+    url.textContent = roomURL.replace(/^https?:\/\//, '');
+    url.title = roomURL;
+    setShareCardQrOpen(false);
+    card.hidden = false;
+    document.getElementById('inviteBtn')?.setAttribute('aria-expanded', 'true');
+    positionShareCard();
+}
+
+function hideShareCard() {
+    const card = document.getElementById('shareCard');
+    if (card) card.hidden = true;
+    document.getElementById('inviteBtn')?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleShareCard() {
+    const card = document.getElementById('shareCard');
+    if (!card) return;
+    card.hidden ? showShareCard() : hideShareCard();
+}
+
+function setShareCardQrOpen(open) {
+    const qr = document.getElementById('shareCardQr');
+    const toggle = document.getElementById('shareCardQrToggle');
+    if (!qr || !toggle) return;
+    qr.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Hide QR code' : 'Show a QR code for the viewer link');
+    toggle.classList.toggle('active', open);
+    positionShareCard();
+}
+
+function toggleShareCardQr() {
+    const qr = document.getElementById('shareCardQr');
+    if (!qr) return;
+    if (!qr.hidden) return setShareCardQrOpen(false);
+    try {
+        makeRoomQR();
+        setShareCardQrOpen(true);
+    } catch (err) {
+        console.warn('QR code unavailable', err);
+    }
+}
+
+async function copyShareCardLink() {
+    if (!(await copyRoomURL())) return;
+    const icon = document.querySelector('#shareCardCopy i');
+    const btn = document.getElementById('shareCardCopy');
+    if (!icon || !btn) return;
+    btn.classList.add('copied');
+    icon.classList.replace('fa-copy', 'fa-check');
+    setTimeout(() => {
+        btn.classList.remove('copied');
+        icon.classList.replace('fa-check', 'fa-copy');
+    }, 1500);
+}
+
+function initShareCard() {
+    const byId = (id) => document.getElementById(id);
+    if (!byId('shareCard')) return;
+    byId('shareCardClose').addEventListener('click', hideShareCard);
+    byId('shareCardInvite').addEventListener('click', shareRoomNavigator);
+    byId('shareCardCopy').addEventListener('click', copyShareCardLink);
+    byId('shareCardQrToggle').addEventListener('click', toggleShareCardQr);
+    window.addEventListener('resize', positionShareCard);
+    const dock = byId('broadcastButtons');
+    if (dock && window.ResizeObserver) new ResizeObserver(positionShareCard).observe(dock);
 }
 
 function isFullScreenSupported() {

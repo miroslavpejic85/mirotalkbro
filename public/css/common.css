@@ -824,14 +824,6 @@ td button:hover {
     }
 }
 
-/* QR container */
-.qrRoomContainer {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: var(--space-md);
-}
-
 @-webkit-keyframes pulse {
     0% {
         opacity: 0.5;
