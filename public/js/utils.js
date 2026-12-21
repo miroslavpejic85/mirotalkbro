@@ -369,7 +369,10 @@ function positionShareCard() {
     const dock = document.getElementById('broadcastButtons');
     if (!card || !dock || card.hidden) return;
     const dockTop = dock.getBoundingClientRect().top;
-    card.style.bottom = `${Math.max(12, window.innerHeight - dockTop + 12)}px`;
+    const bottom = Math.max(12, window.innerHeight - dockTop + 12);
+    card.style.bottom = `${bottom}px`;
+    // Short screens (e.g. phones in landscape with the QR open): scroll inside the card
+    card.style.maxHeight = `${Math.max(120, Math.round(window.innerHeight - bottom - 16))}px`;
 }
 
 function showShareCard() {

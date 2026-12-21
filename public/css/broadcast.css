@@ -190,6 +190,8 @@
     display: flex;
     box-sizing: border-box;
     width: min(360px, calc(100vw - 32px));
+    max-height: calc(100dvh - 112px);
+    overflow-y: auto;
     flex-direction: column;
     gap: 14px;
     padding: 18px 20px 20px;
@@ -327,14 +329,6 @@
 /* Invite is the main next step: highlighted in the dock */
 .control-dock button.invite-btn {
     color: var(--accent-color);
-}
-
-/* Scanning your own screen makes no sense on a phone or tablet */
-@media (hover: none) and (pointer: coarse) {
-    .share-card-qr-toggle,
-    .share-card-qr {
-        display: none !important;
-    }
 }
 
 @media (max-width: 560px) {
