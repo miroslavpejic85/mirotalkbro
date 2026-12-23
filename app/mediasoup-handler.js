@@ -414,7 +414,6 @@ async function createRtmpPlainProducer(room, kind, ssrc) {
     const transport = await room.router.createPlainTransport({
         listenInfo: { protocol: 'udp', ip: '127.0.0.1' },
         rtcpListenInfo: { protocol: 'udp', ip: '127.0.0.1' },
-        rtcpMux: false,
         comedia: true,
     });
 
