@@ -1,6 +1,6 @@
 {
     "name": "mirotalkbro",
-    "version": "1.5.17",
+    "version": "1.5.18",
     "description": "P2P and SFU WebRTC audio, video and screen live broadcast",
     "main": "app/server.js",
     "scripts": {
@@ -9,7 +9,7 @@
         "postinstall": "npm run build:mediasoup-client",
         "start": "node app/server.js",
         "dev": "node --watch app/server.js",
-        "test": "echo \"Error: no test specified\" && exit 1"
+        "test": "node --test"
     },
     "repository": {
         "type": "git",

@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.5.17
+ * @version 1.5.18
  */
 
 require('dotenv').config();
@@ -29,6 +29,7 @@ const swaggerUi = require('swagger-ui-express');
 const swaggerDocument = yaml.load(fs.readFileSync(path.join(__dirname, '/api/swagger.yaml'), 'utf8'));
 
 const { applyEmbedHeaders, embedAllowedOrigins, embedCsp } = require('./middleware/embedHeaders');
+const { createOidcSessionCheck } = require('./middleware/oidcSocketAuth');
 
 const packageJson = require('../package.json');
 
@@ -173,10 +174,6 @@ const corsOptions = {
     methods: corsMethods,
 };
 
-const io = require('socket.io')(server, {
-    cors: corsOptions,
-});
-
 const OIDC = {
     enabled: process.env.OIDC_ENABLED ? getEnvBoolean(process.env.OIDC_ENABLED) : false,
     baseUrlDynamic: process.env.OIDC_BASE_URL_DYNAMIC ? getEnvBoolean(process.env.OIDC_BASE_URL_DYNAMIC) : false,
@@ -226,6 +223,18 @@ const OIDCAuth = function (req, res, next) {
         next();
     }
 };
+
+// Socket.IO bypasses the Express middleware, so the OIDC session is checked on its handshake
+const hasOidcSession = OIDC.enabled ? createOidcSessionCheck(OIDC.config) : null;
+
+const io = require('socket.io')(server, {
+    cors: corsOptions,
+    allowRequest: async (req, callback) => {
+        if (!OIDC.enabled) return callback(null, true);
+        req.oidcAuthenticated = await hasOidcSession(req);
+        callback(null, req.oidcAuthenticated || !OIDC.config.authRequired);
+    },
+});
 
 // public html files
 const html = {
@@ -512,9 +521,10 @@ io.sockets.on('connection', (socket) => {
                 respond({ error: 'Invalid broadcast ID' });
                 return;
             }
-            if (adminOnlyBroadcast && !isValidAdminToken(token)) {
-                socket.emit('broadcasterRejected', 'Unauthorized: invalid admin token');
-                respond({ error: 'Unauthorized: invalid admin token' });
+            const rejection = getBroadcasterRejection(socket, token);
+            if (rejection) {
+                socket.emit('broadcasterRejected', rejection);
+                respond({ error: rejection });
                 return;
             }
             if (sfuHandler.isRtmpSourceActive(broadcastID)) {
@@ -559,8 +569,9 @@ io.sockets.on('connection', (socket) => {
     } else {
         // P2P mode: original mesh signaling
         socket.on('broadcaster', (broadcastID, token) => {
-            if (adminOnlyBroadcast && !isValidAdminToken(token)) {
-                socket.emit('broadcasterRejected', 'Unauthorized: invalid admin token');
+            const rejection = getBroadcasterRejection(socket, token);
+            if (rejection) {
+                socket.emit('broadcasterRejected', rejection);
                 return;
             }
             handleBroadcaster(socket, broadcastID);
@@ -594,6 +605,13 @@ io.sockets.on('connection', (socket) => {
         handleDisconnect(socket, reason);
     });
 });
+
+// Same rules as the /broadcast page: OIDC login when enabled, plus the admin token when required
+function getBroadcasterRejection(socket, token) {
+    if (OIDC.enabled && !socket.request.oidcAuthenticated) return 'Unauthorized: login required';
+    if (adminOnlyBroadcast && !isValidAdminToken(token)) return 'Unauthorized: invalid admin token';
+    return null;
+}
 
 function handleBroadcaster(socket, broadcastID) {
     // No broadcastID in broadcasters init
