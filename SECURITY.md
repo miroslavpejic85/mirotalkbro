@@ -12,3 +12,11 @@ A member of the security team will confirm the vulnerability, determine its impa
 The fix will be applied to the master branch, tested, and packaged in the next security release.
 
 Thanks in advance for your support to make our products safer!
+
+## Acknowledgements
+
+Thank you to the following people for responsibly disclosing security vulnerabilities:
+
+| Name                  | Contact                                                            |
+| --------------------- | ------------------------------------------------------------------ |
+| `Ugur Celik (ucsurf)` | [Website](https://uc.surf/) \| [GitHub](https://github.com/ucsurf) |
