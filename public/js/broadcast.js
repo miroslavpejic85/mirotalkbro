@@ -79,7 +79,7 @@ const audioSelect = document.getElementById('audioSelect');
 const audioOutputSelect = document.getElementById('audioOutputSelect');
 const audioOutputSection = document.getElementById('audioOutputSection');
 const audioOutputTestBtn = document.getElementById('audioOutputTestBtn');
-const backgroundEffectSelect = document.getElementById('backgroundEffectSelect');
+const backgroundEffectSelect = createRadioSelect(document.getElementById('backgroundEffectSelect'));
 const backgroundImageInput = document.getElementById('backgroundImageInput');
 const backgroundPresets = document.getElementById('backgroundPresets');
 const backgroundEffectsSection = document.getElementById('backgroundEffectsSection');
@@ -2063,7 +2063,11 @@ async function applyBackgroundEffect() {
     }
 }
 
-backgroundEffectSelect.onchange = applyBackgroundEffect;
+backgroundEffectSelect.onchange = async () => {
+    await applyBackgroundEffect();
+    // The options are disabled while the effect loads, which drops the keyboard focus
+    if (document.activeElement === document.body) backgroundEffectSelect.focus();
+};
 backgroundImageInput.onchange = async () => {
     const file = backgroundImageInput.files[0];
     if (!file) return;
