@@ -178,7 +178,6 @@ function loadBroadcasterToolTip() {
 }
 
 let broadcastStream = null;
-let zoom = 1;
 let isVideoMirrored = false;
 let screenShareEnabled = false;
 let fileShare = null; // active local file stream: { player, audioContext, hasVideo, micTrack, ... }
@@ -992,23 +991,11 @@ video.addEventListener('click', function () {
     toggleFullScreen(video);
 });
 
-video.addEventListener('wheel', function (e) {
-    handleZoom(e, video);
-});
+handleVideoZoom(video, broadcastSettings.options.zoom_video);
 
 function toggleFullScreen(video) {
     if (isMobileDevice) return;
     isFullScreen() ? goOutFullscreen() : goInFullscreen(video);
-}
-
-function handleZoom(e, video) {
-    // Tilt-wheel / horizontal swipe (deltaY 0) must not zoom; leave it to native horizontal scrolling
-    if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    if (!video.srcObject || !broadcastSettings.options.zoom_video) return;
-    e.deltaY < 0 ? (zoom *= 1.2) : (zoom /= 1.2);
-    if (zoom < 1) zoom = 1;
-    video.style.scale = zoom;
 }
 
 // =====================================================
@@ -1626,9 +1613,7 @@ function addViewer(id, username, stream = null) {
         videoElement.addEventListener('click', function () {
             toggleFullScreen(videoElement);
         });
-        videoElement.addEventListener('wheel', function (e) {
-            handleZoom(e, videoElement);
-        });
+        handleVideoZoom(videoElement, broadcastSettings.options.zoom_video);
         videoElement.addEventListener('leavepictureinpicture', (event) => {
             console.log('Exited PiP mode');
             if (videoElement.paused) {

@@ -505,6 +505,90 @@ function goOutFullscreen() {
     else if (document.msExitFullscreen) document.msExitFullscreen();
 }
 
+/**
+ * Zoom a video with the mouse wheel, and drag it to move around when zoomed
+ *
+ * @param {HTMLVideoElement} video
+ * @param {boolean} isEnabled zoom_video option
+ */
+function handleVideoZoom(video, isEnabled) {
+    if (!isEnabled) return;
+    const ZOOM_FACTOR = 1.2;
+    let zoom = 1;
+    let pan = { x: 0, y: 0 }; // Fraction of the video size, so it still fits in full screen
+
+    // The zoomed video always covers its box
+    function setPan(x, y) {
+        const max = (zoom - 1) / 2;
+        pan = { x: Math.max(-max, Math.min(max, x)), y: Math.max(-max, Math.min(max, y)) };
+        video.style.translate = `${pan.x * 100}% ${pan.y * 100}%`;
+    }
+
+    video.addEventListener('wheel', (e) => {
+        // Tilt-wheel / horizontal swipe (deltaY 0) must not zoom; leave it to native horizontal scrolling
+        if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        e.preventDefault();
+        if (!video.srcObject) return;
+        const previousZoom = zoom;
+        zoom = Math.max(1, e.deltaY < 0 ? zoom * ZOOM_FACTOR : zoom / ZOOM_FACTOR);
+        video.style.scale = zoom;
+        video.style.cursor = zoom === 1 ? 'pointer' : 'grab';
+        setPan((pan.x * zoom) / previousZoom, (pan.y * zoom) / previousZoom);
+    });
+
+    handleVideoDrag(
+        video,
+        () => zoom > 1,
+        (dx, dy) => setPan(pan.x + dx / video.offsetWidth, pan.y + dy / video.offsetHeight)
+    );
+}
+
+/**
+ * Move a zoomed video around by dragging it with the mouse
+ *
+ * @param {HTMLVideoElement} video
+ * @param {function(): boolean} canDrag
+ * @param {function(number, number): void} onDrag called with the distance in px
+ */
+function handleVideoDrag(video, canDrag, onDrag) {
+    const DRAG_MOVE_PX = 4;
+    let last = null; // Last position while the button is down
+    let isDragged = false;
+
+    video.addEventListener('pointerdown', (e) => {
+        isDragged = false;
+        if (e.pointerType !== 'mouse' || e.button !== 0 || video.controls || !canDrag()) return;
+        last = { x: e.clientX, y: e.clientY };
+        video.setPointerCapture(e.pointerId); // Keep dragging outside of the video
+    });
+
+    video.addEventListener('pointermove', (e) => {
+        if (!last) return;
+        const dx = e.clientX - last.x;
+        const dy = e.clientY - last.y;
+        if (!isDragged && Math.hypot(dx, dy) < DRAG_MOVE_PX) return;
+        isDragged = true;
+        last = { x: e.clientX, y: e.clientY };
+        video.style.cursor = 'grabbing';
+        onDrag(dx, dy);
+    });
+
+    video.addEventListener('lostpointercapture', () => {
+        last = null;
+        video.style.cursor = canDrag() ? 'grab' : 'pointer';
+    });
+
+    // The end of a drag is not a click: do not toggle the full screen
+    video.addEventListener(
+        'click',
+        (e) => {
+            if (isDragged) e.stopPropagation();
+            isDragged = false;
+        },
+        { capture: true }
+    );
+}
+
 function logStreamSettingsInfo(stream) {
     const streamInfo = [];
     if (stream.getVideoTracks()[0]) {

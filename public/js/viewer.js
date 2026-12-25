@@ -112,7 +112,6 @@ function loadViewerToolTip() {
     });
 }
 
-let zoom = 1;
 let messagesFormOpen = false;
 let settingsFormOpen = false;
 let allViewerMessages = [];
@@ -1043,21 +1042,11 @@ function toggleVideo() {
 // =====================================================
 
 video.addEventListener('click', toggleFullScreen);
-video.addEventListener('wheel', handleZoom);
+handleVideoZoom(video, viewerSettings.options.zoom_video);
 
 function toggleFullScreen() {
     if (isMobileDevice) return;
     isFullScreen() ? goOutFullscreen(video) : goInFullscreen(video);
-}
-
-function handleZoom(e) {
-    // Tilt-wheel / horizontal swipe (deltaY 0) must not zoom; leave it to native horizontal scrolling
-    if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    if (!video.srcObject || !viewerSettings.options.zoom_video) return;
-    e.deltaY < 0 ? (zoom *= 1.2) : (zoom /= 1.2);
-    if (zoom < 1) zoom = 1;
-    video.style.scale = zoom;
 }
 
 // =====================================================
