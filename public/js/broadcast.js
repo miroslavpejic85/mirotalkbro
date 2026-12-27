@@ -1830,11 +1830,8 @@ function applyVideoConstraints() {
         });
 }
 
-function getVideoConstraints() {
-    const videoQuality = videoQualitySelect.value;
-    const videoFrameRate = videoFpsSelect.value == 'default' ? 30 : parseInt(videoFpsSelect.value, 10);
-
-    const qualityMap = {
+function getVideoQualityMap() {
+    return {
         default: { width: { ideal: 1280 }, height: { ideal: 720 } },
         qvga: { width: { exact: 320 }, height: { exact: 240 } },
         vga: { width: { exact: 640 }, height: { exact: 480 } },
@@ -1845,8 +1842,39 @@ function getVideoConstraints() {
         '6k': { width: { exact: 6144 }, height: { exact: 3456 } },
         '8k': { width: { exact: 7680 }, height: { exact: 4320 } },
     };
+}
 
-    const videoConstraints = qualityMap[videoQuality] || {};
+// Offer only the video qualities the camera supports: all of them without a camera (screen share)
+// or when the browser can't tell
+function limitVideoQualityToCamera(cameraTrack) {
+    const { width, height } = cameraTrack?.getCapabilities?.() || {};
+    // Width and height can be swapped on mobile: compare the long and the short side
+    const maxSides = [width?.max || Infinity, height?.max || Infinity];
+    const maxLong = Math.max(...maxSides);
+    const maxShort = Math.min(...maxSides);
+    const qualityMap = getVideoQualityMap();
+
+    for (const option of videoQualitySelect.options) {
+        const { width, height } = qualityMap[option.value];
+        const sides = [width.exact, height.exact];
+        const unsupported =
+            option.value !== 'default' && (Math.max(...sides) > maxLong || Math.min(...sides) > maxShort);
+        option.hidden = unsupported;
+        option.disabled = unsupported; // Safari still lists hidden options
+    }
+
+    // Saved with another camera: getStream applies the selected quality right after
+    if (videoQualitySelect.options[videoQualitySelect.selectedIndex]?.disabled) {
+        videoQualitySelect.selectedIndex = 0;
+        localStorage.videoQualitySelectedIndex = 0;
+    }
+}
+
+function getVideoConstraints() {
+    const videoQuality = videoQualitySelect.value;
+    const videoFrameRate = videoFpsSelect.value == 'default' ? 30 : parseInt(videoFpsSelect.value, 10);
+
+    const videoConstraints = getVideoQualityMap()[videoQuality] || {};
     videoConstraints.frameRate = { ideal: videoFrameRate };
 
     return videoConstraints;
@@ -2239,6 +2267,7 @@ async function gotStream(stream, requestId) {
         activeInputTracks = { audio: stream.getAudioTracks()[0], video: stream.getVideoTracks()[0] };
         selectStreamDevice(audioSelect, activeInputTracks.audio);
         selectStreamDevice(videoSelect, activeInputTracks.video);
+        if (activeInputTracks.video) limitVideoQualityToCamera(activeInputTracks.video);
     }
     if (backgroundEffectsSupported && !screenShareEnabled && !isFileVideoShared() && hasVideoTrack(stream)) {
         const effects = new BackgroundEffects(backgroundEffectsError);
@@ -2278,6 +2307,7 @@ function gotScreenStream(stream, requestId) {
         stopTracks(stream);
         return;
     }
+    limitVideoQualityToCamera(null);
     const tracksToInclude = [];
     const videoTrack = hasVideoTrack(stream) ? stream.getVideoTracks()[0] : null;
     const audioTabTrack = hasAudioTrack(stream) ? stream.getAudioTracks()[0] : null;
