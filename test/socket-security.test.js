@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -39,6 +40,7 @@ async function startApp(t, env) {
             TURN_SERVER_URL: 'turn:turn.example.com:443',
             TURN_SERVER_USERNAME: 'user',
             TURN_SERVER_CREDENTIAL: TURN_CREDENTIAL,
+            TURN_SERVER_SECRET: '',
             RTMP_ENABLED: 'false',
             NGROK_ENABLED: 'false',
             SENTRY_ENABLED: 'false',
@@ -182,6 +184,26 @@ for (const mode of ['p2p', 'sfu']) {
         assert.equal((await fetch(`${app.baseURL}/robots.txt`)).status, 200);
     });
 }
+
+test('P2P: with a TURN secret both peers get temporary credentials, never the fixed ones', async (t) => {
+    const secret = 'test-turn-secret';
+    const app = await startApp(t, { BROADCASTING: 'p2p', TURN_SERVER_SECRET: secret });
+    const [host, viewer] = await Promise.all([connect(t, app), connect(t, app)]);
+
+    host.emit('broadcaster', 'room1', '', 'host-key');
+    await host.sync();
+    viewer.emit('viewer', 'room1', 'Alice');
+    await syncAll(viewer, host);
+    host.emit('offer', viewer.id, 'sdp-offer');
+    await syncAll(host, viewer);
+
+    for (const iceServers of [host.received('viewer')[0][1], viewer.received('offer')[0][2]]) {
+        const { username, credential } = iceServers.find(({ urls }) => urls.startsWith('turn:'));
+        assert.ok(Number(username) > Date.now() / 1000);
+        assert.equal(credential, crypto.createHmac('sha1', secret).update(username).digest('base64'));
+    }
+    assert.ok(!app.output.includes(secret), 'the TURN secret was logged');
+});
 
 test('secrets are not logged, and the admin token is still enforced', async (t) => {
     const app = await startApp(t, { BROADCASTING: 'p2p', ADMIN_ONLY_BROADCAST: 'true' });

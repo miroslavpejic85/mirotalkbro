@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.5.28
+ * @version 1.5.29
  */
 
 require('dotenv').config();
@@ -35,6 +35,7 @@ const { isValidToken, onSafe, sanitizeUsername, redactUrl, redactHeaders, RoomOw
 const packageJson = require('../package.json');
 
 const logs = require('./logs');
+const { getIceServers } = require('./iceServers');
 const { applySantaHatSection } = require('./santaHat');
 const log = new logs('server');
 
@@ -113,19 +114,6 @@ const apiKeySecret = process.env.API_KEY_SECRET || 'mirotalkbro_default_secret';
 const apiBasePath = '/api/v1'; // api endpoint path
 const rtmpAuthPath = `${apiBasePath}/rtmp/auth`; // MediaMTX authentication callback
 const apiDocs = host + apiBasePath + '/docs'; // api docs
-
-// Stun and Turn iceServers
-const iceServers = [];
-const stunServerUrl = process.env.STUN_SERVER_URL;
-const turnServerUrl = process.env.TURN_SERVER_URL;
-const turnServerUsername = process.env.TURN_SERVER_USERNAME;
-const turnServerCredential = process.env.TURN_SERVER_CREDENTIAL;
-const stunServerEnabled = getEnvBoolean(process.env.STUN_SERVER_ENABLED);
-const turnServerEnabled = getEnvBoolean(process.env.TURN_SERVER_ENABLED);
-if (stunServerEnabled && stunServerUrl) iceServers.push({ urls: stunServerUrl });
-if (turnServerEnabled && turnServerUrl && turnServerUsername && turnServerCredential) {
-    iceServers.push({ urls: turnServerUrl, username: turnServerUsername, credential: turnServerCredential });
-}
 
 // Ngrok
 const ngrok = require('@ngrok/ngrok');
@@ -575,7 +563,7 @@ io.sockets.on('connection', (socket) => {
         });
         onSafe(socket, 'offer', ([id, message]) => {
             if (!isBroadcasterOf(socket.id, id)) return;
-            socket.to(id).emit('offer', socket.id, message, iceServers);
+            socket.to(id).emit('offer', socket.id, message, getIceServers());
         });
         onSafe(socket, 'answer', ([id, message]) => {
             if (!isBroadcasterOf(id, socket.id)) return;
@@ -672,7 +660,7 @@ function handleViewer(socket, broadcastID, username) {
     log.debug('Viewers', viewers);
     // From Viewers socket emit to specified broadcaster.id
     if (broadcasters[broadcastID]) {
-        socket.to(broadcasters[broadcastID]).emit('viewer', socket.id, iceServers, username);
+        socket.to(broadcasters[broadcastID]).emit('viewer', socket.id, getIceServers(), username);
     }
 }
 
@@ -747,7 +735,7 @@ function getLoggableSecurityConfig() {
         oidc: OIDC.enabled
             ? { baseUrlDynamic: OIDC.baseUrlDynamic, issuerBaseURL, baseURL, clientID, authRequired }
             : false,
-        iceServers: iceServers.map(({ urls }) => urls),
+        iceServers: getIceServers().map(({ urls }) => urls),
         apiKeySecret: process.env.API_KEY_SECRET ? 'configured' : 'not configured, using the public default',
     };
 }
