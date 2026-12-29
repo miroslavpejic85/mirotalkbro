@@ -97,19 +97,17 @@ class Recording {
             const recFileName = getDataTimeString() + '-recording.' + type;
             const currentDevice = isMobileDevice ? 'MOBILE' : 'PC';
             const blobFileSize = this.bytesToSize(rawBlob.size);
-            popupMessage(
-                'clean',
-                'Recording',
-                `<div style="text-align: left;">
+            const recordingInfo = document.createElement('div');
+            recordingInfo.style.textAlign = 'left';
+            recordingInfo.innerHTML = `
 					🔴 &nbsp; Recording Info:
 					<ul>
                         <li>Time: ${this._recordingTime.innerText}</li>
 						<li>File: ${recFileName}</li>
 						<li>Size: ${blobFileSize}</li>
 					</ul>
-					Please wait to be processed, then will be downloaded to your ${currentDevice} device.
-				</div>`
-            );
+					Please wait to be processed, then will be downloaded to your ${currentDevice} device.`;
+            popupMessage('clean', 'Recording', recordingInfo);
 
             // Fix WebM duration to make it seekable
             const fixWebmDuration = async (blob) => {

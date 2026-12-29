@@ -2,6 +2,8 @@
 
 function popupMessage(icon, title, message, position = 'center', timer = 3000) {
     //playSound(icon);
+    // Strings are always shown as plain text. For rich content pass a DOM element, never one built from remote data
+    const content = message instanceof Element ? { html: message } : { text: String(message) };
     switch (icon) {
         case 'info':
         case 'success':
@@ -12,8 +14,8 @@ function popupMessage(icon, title, message, position = 'center', timer = 3000) {
                 allowEscapeKey: false,
                 position: position,
                 icon: icon,
-                title: title,
-                html: message,
+                titleText: title,
+                ...content,
                 showClass: { popup: 'animate__animated animate__fadeInDown' },
                 hideClass: { popup: 'animate__animated animate__fadeOutUp' },
             });
@@ -23,8 +25,8 @@ function popupMessage(icon, title, message, position = 'center', timer = 3000) {
                 allowOutsideClick: false,
                 allowEscapeKey: false,
                 position: position,
-                title: title,
-                html: message,
+                titleText: title,
+                ...content,
                 showClass: { popup: 'animate__animated animate__fadeInDown' },
                 hideClass: { popup: 'animate__animated animate__fadeOutUp' },
             });

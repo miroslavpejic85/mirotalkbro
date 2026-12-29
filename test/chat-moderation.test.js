@@ -24,8 +24,8 @@ beforeEach(() => {
     sfuHandler.sfuRooms[broadcastID] = {
         broadcasterSocketId: 'host',
         viewers: new Map([
-            ['alice', {}],
-            ['bob', {}],
+            ['alice', { username: 'Alice' }],
+            ['bob', { username: 'Bob' }],
         ]),
     };
     sockets = {
@@ -56,11 +56,35 @@ test('SFU: a viewer deletes only as itself and cannot clear the chat', () => {
     assert.deepEqual(sent, [
         { to: 'host', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
         { to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
+        { to: 'host', method: 'deleteMessage', action: { id: 'alice', messageId: 'm2' } },
         { to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm2' } },
     ]);
 });
 
-test('P2P: the broadcaster relays a viewer delete under the real sender id', () => {
+test('SFU: a viewer cannot send moderation commands to other viewers', () => {
+    for (const method of ['mute', 'hide', 'disconnect']) {
+        sockets.alice(method, {}, 'bob');
+        sockets.alice(method, {});
+    }
+    assert.deepEqual(sent, []);
+
+    sockets.host('mute', {}, 'bob');
+    assert.deepEqual(sent, [{ to: 'bob', method: 'mute', action: {} }]);
+});
+
+test('SFU: a viewer cannot forge the sender of its messages and status', () => {
+    const forged = { id: 'bob', username: 'Host', isBroadcaster: true };
+    sockets.alice('message', { ...forged, messageId: 'm1', message: 'hi' });
+    sockets.alice('audio', { ...forged, enabled: true });
+    const message = { id: 'alice', messageId: 'm1', username: 'Alice', message: 'hi' };
+    assert.deepEqual(sent, [
+        { to: 'host', method: 'message', action: message },
+        { to: 'bob', method: 'message', action: message },
+        { to: 'host', method: 'audio', action: { id: 'alice', username: 'Alice', enabled: true } },
+    ]);
+});
+
+test('P2P: the broadcaster relays viewer data under the real sender identity', () => {
     const source = fs.readFileSync(path.join(__dirname, '../public/js/broadcast.js'), 'utf8');
     const removed = [];
     const context = vm.createContext({
@@ -69,12 +93,20 @@ test('P2P: the broadcaster relays a viewer delete under the real sender id', () 
         socket: { id: 'host' },
         peerConnections: { alice: { createDataChannel: () => ({}) } },
         dataChannels: { bob: {} },
+        connectedViewers: { alice: 'Alice' },
+        isSpeechSynthesisSupported: false,
+        appendMessage() {},
         messagesArea: {},
         allMessages: [],
         removeChatMessage: (area, messages, action) => removed.push({ ...action }),
         sendToViewersDataChannel: (method, action, to) => sent.push({ to, method, action: { ...action } }),
     });
-    for (const name of ['handleDataChannels', 'handleDataChannelMessage', 'relayToOtherViewers']) {
+    for (const name of [
+        'handleDataChannels',
+        'sanitizeViewerData',
+        'handleDataChannelMessage',
+        'relayToOtherViewers',
+    ]) {
         const start = source.indexOf(`function ${name}(`);
         vm.runInContext(source.slice(start, source.indexOf('\n}', start) + 2), context);
     }
@@ -84,9 +116,18 @@ test('P2P: the broadcaster relays a viewer delete under the real sender id', () 
 
     channel.onmessage({ data: JSON.stringify({ method: 'deleteMessage', action: { id: 'bob', messageId: 'm1' } }) });
     channel.onmessage({ data: JSON.stringify({ method: 'clearMessages', action: {} }) });
+    const forged = { id: 'bob', messageId: 'm2', username: 'Host', message: 'hi', isBroadcaster: true };
+    channel.onmessage({ data: JSON.stringify({ method: 'message', action: forged }) });
 
     assert.deepEqual(removed, [{ id: 'alice', messageId: 'm1' }]);
-    assert.deepEqual(sent, [{ to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } }]);
+    assert.deepEqual(sent, [
+        { to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
+        {
+            to: 'bob',
+            method: 'message',
+            action: { id: 'alice', messageId: 'm2', username: 'Alice', message: 'hi' },
+        },
+    ]);
 });
 
 test('Chat: message time pads minutes and seconds with a leading zero', () => {

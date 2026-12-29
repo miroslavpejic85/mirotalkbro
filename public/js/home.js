@@ -191,6 +191,10 @@ function finishScramble(input) {
     ['focus', 'keydown', 'paste'].forEach((event) => input.addEventListener(event, () => finishScramble(input)));
 });
 
+function getRoomPath(page) {
+    return `/${page}?id=${encodeURIComponent(broadcasterId.value)}&name=${encodeURIComponent(userName.value)}`;
+}
+
 // =====================================================
 // Join as Broadcast
 // =====================================================
@@ -213,10 +217,10 @@ async function startBroadcaster() {
             hideClass: { popup: 'animate__animated animate__fadeOutUp' },
         });
         if (!isConfirmed || !token) return;
-        window.location.href = `/broadcast?id=${broadcasterId.value}&name=${userName.value}&token=${encodeURIComponent(token)}`;
-    } else {
-        window.location.href = `/broadcast?id=${broadcasterId.value}&name=${userName.value}`;
+        // Not in the URL, which ends up in browser history, server logs and analytics
+        window.sessionStorage.adminToken = token;
     }
+    window.location.href = getRoomPath('broadcast');
 }
 
 // =====================================================
@@ -226,7 +230,7 @@ async function startBroadcaster() {
 viewer.addEventListener('click', startViewer);
 
 function startViewer() {
-    if (isFieldsOk()) window.location.href = `/viewer?id=${broadcasterId.value}&name=${userName.value}`;
+    if (isFieldsOk()) window.location.href = getRoomPath('viewer');
 }
 
 // =====================================================

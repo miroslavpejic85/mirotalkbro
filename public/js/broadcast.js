@@ -2,7 +2,8 @@
 
 const broadcastID = new URLSearchParams(window.location.search).get('id');
 const username = new URLSearchParams(window.location.search).get('name');
-const adminToken = new URLSearchParams(window.location.search).get('token') || '';
+const adminToken = getAdminToken();
+const broadcasterKey = getBroadcasterKey();
 const roomURL = window.location.origin + '/home?id=' + broadcastID;
 
 console.log('Broadcaster', {
@@ -10,6 +11,24 @@ console.log('Broadcaster', {
     roomId: broadcastID,
     viewer: roomURL,
 });
+
+// Keep the admin token out of the address bar, browser history and analytics
+function getAdminToken() {
+    const url = new URL(window.location.href);
+    const urlToken = url.searchParams.get('token');
+    if (urlToken) {
+        window.sessionStorage.adminToken = urlToken;
+        url.searchParams.delete('token');
+        window.history.replaceState(window.history.state, '', url);
+    }
+    return window.sessionStorage.adminToken || '';
+}
+
+// Proves to the server that a room is ours when we come back to it (page refresh, reconnect)
+function getBroadcasterKey() {
+    if (!window.localStorage.broadcasterKey) window.localStorage.broadcasterKey = getUUID4();
+    return window.localStorage.broadcasterKey;
+}
 
 const body = document.querySelector('body');
 
@@ -224,9 +243,10 @@ socket.on('disconnect', () => {
 });
 
 socket.on('broadcasterRejected', (reason) => {
+    window.sessionStorage.removeItem('adminToken');
     popupMessage('error', 'Unauthorized', reason);
     setTimeout(() => {
-        window.location.href = `/viewer?id=${broadcastID}&name=${username}`;
+        window.location.href = `/viewer?id=${encodeURIComponent(broadcastID)}&name=${encodeURIComponent(username)}`;
     }, 3000);
 });
 
@@ -761,14 +781,9 @@ function handleDataChannels(id) {
     };
     peerConnections[id].ondatachannel = (event) => {
         event.channel.onmessage = (message) => {
-            let data = {};
             try {
-                data = JSON.parse(message.data);
-                if (data.method === 'message' || data.method === 'deleteMessage') {
-                    // Messages are matched by sender id, so viewers can only delete their own
-                    data.action.id = id;
-                    if (typeof data.action.messageId !== 'string') data.action.messageId = getUUID4();
-                }
+                const data = sanitizeViewerData(id, JSON.parse(message.data));
+                if (!data) return;
                 handleDataChannelMessage(data);
                 console.log('Incoming dc data', data);
             } catch (err) {
@@ -776,6 +791,27 @@ function handleDataChannels(id) {
             }
         };
     };
+}
+
+// Viewers can send anything: rebuild their data with the real sender, dropping what only the broadcaster can do
+function sanitizeViewerData(id, { method, action }) {
+    const username = connectedViewers[id];
+    switch (method) {
+        case 'message': {
+            if (typeof action?.message !== 'string') return null;
+            const messageId = typeof action.messageId === 'string' ? action.messageId : getUUID4();
+            return { method, action: { id, messageId, username, message: action.message } };
+        }
+        case 'deleteMessage':
+            // Messages are matched by sender id, so viewers can only delete their own
+            if (typeof action?.messageId !== 'string') return null;
+            return { method, action: { id, messageId: action.messageId } };
+        case 'audio':
+        case 'video':
+            return { method, action: { id, username, enabled: !!action?.enabled } };
+        default:
+            return null;
+    }
 }
 
 function handleDataChannelMessage(data) {
@@ -2147,7 +2183,17 @@ audioOutputTestBtn.onclick = () => {
     playSound('speaker');
 };
 
+// When rejected, the 'broadcasterRejected' handler redirects to the viewer page
+function authorizeBroadcaster() {
+    return new Promise((resolve) => {
+        socket.emit('authorizeBroadcaster', broadcastID, adminToken, broadcasterKey, ({ authorized }) =>
+            resolve(authorized === true)
+        );
+    });
+}
+
 async function startBroadcasterSession() {
+    if (!(await authorizeBroadcaster())) return;
     await setupBroadcasterSession();
     if (inviteEnabled && !Object.keys(connectedViewers).length) showShareCard();
 }
@@ -2179,7 +2225,7 @@ async function setupBroadcasterSession() {
 
 function registerSfuBroadcaster() {
     return new Promise((resolve, reject) => {
-        socket.emit('broadcaster', broadcastID, adminToken, (response) => {
+        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey, (response) => {
             if (response?.error) reject(new Error(response.error));
             else resolve(response);
         });
@@ -2325,7 +2371,7 @@ async function gotStream(stream, requestId) {
     if (broadcastingMode === 'sfu') {
         sfuStartBroadcast(stream);
     } else {
-        socket.emit('broadcaster', broadcastID, adminToken);
+        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
     }
 }
 
@@ -2348,7 +2394,7 @@ function gotScreenStream(stream, requestId) {
     if (broadcastingMode === 'sfu') {
         sfuStartBroadcast(newStream);
     } else {
-        socket.emit('broadcaster', broadcastID, adminToken);
+        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
     }
 }
 

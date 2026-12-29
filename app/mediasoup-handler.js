@@ -15,6 +15,7 @@ const os = require('os');
 const fs = require('fs');
 
 const logs = require('./logs');
+const { onSafe, sanitizeUsername } = require('./security');
 const log = new logs('mediasoup');
 
 // mediasoup workers (one per CPU core)
@@ -22,7 +23,8 @@ const workers = [];
 let nextWorkerIdx = 0;
 
 // Room state: broadcastID -> { router, broadcasterSocketId, broadcasterTransport, producers, viewers }
-const sfuRooms = {};
+// No prototype: the keys come from clients (e.g. '__proto__')
+const sfuRooms = Object.create(null);
 const rtmpReservations = new Set();
 const roomCreationPromises = new Map();
 const BROADCAST_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -341,7 +343,7 @@ async function getOrCreateRoom(broadcastID) {
 }
 
 function getRoom(broadcastID) {
-    return sfuRooms[broadcastID] || null;
+    return (isValidBroadcastID(broadcastID) && sfuRooms[broadcastID]) || null;
 }
 
 function deleteRoom(broadcastID) {
@@ -726,8 +728,10 @@ async function createWebRtcTransport(broadcastID) {
 // =====================================================
 
 function handleSfuConnection(socket, io, broadcasters, viewers) {
+    const on = (event, handler) => onSafe(socket, event, ([payload], callback) => handler(payload ?? {}, callback));
+
     // Get RTP capabilities for the room
-    socket.on('sfu-getRtpCapabilities', async (broadcastID, callback) => {
+    on('sfu-getRtpCapabilities', async (broadcastID, callback) => {
         try {
             if (!isValidBroadcastID(broadcastID)) throw new Error('Invalid broadcast ID');
             let room = getRoom(broadcastID);
@@ -751,7 +755,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Broadcaster creates a send transport
-    socket.on('sfu-createBroadcasterTransport', async (broadcastID, callback) => {
+    on('sfu-createBroadcasterTransport', async (broadcastID, callback) => {
         try {
             requireRegisteredBroadcaster(socket, broadcastID);
             const room = await getOrCreateRoom(broadcastID);
@@ -811,7 +815,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Connect broadcaster transport
-    socket.on('sfu-connectBroadcasterTransport', async ({ broadcastID, dtlsParameters }, callback) => {
+    on('sfu-connectBroadcasterTransport', async ({ broadcastID, dtlsParameters }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room || !room.broadcasterTransport) throw new Error('No broadcaster transport');
@@ -826,7 +830,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Broadcaster produces a track
-    socket.on('sfu-produce', async ({ broadcastID, kind, rtpParameters, appData }, callback) => {
+    on('sfu-produce', async ({ broadcastID, kind, rtpParameters, appData }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room || !room.broadcasterTransport) throw new Error('No broadcaster transport');
@@ -865,7 +869,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Viewer creates a receive transport
-    socket.on('sfu-createViewerTransport', async ({ broadcastID, username }, callback) => {
+    on('sfu-createViewerTransport', async ({ broadcastID, username }, callback) => {
         try {
             if (isWaitingForBroadcaster(socket, broadcastID)) return callback({ notLive: true });
             const room = getRoom(broadcastID);
@@ -873,6 +877,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             requireRoomMember(socket, room, broadcastID);
 
             const { transport, params } = await createWebRtcTransport(broadcastID);
+            const viewerName = sanitizeUsername(username);
 
             // Store viewer data
             if (!room.viewers.has(socket.id)) {
@@ -881,10 +886,11 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
                     sendTransport: null,
                     consumers: new Map(),
                     producers: new Map(),
-                    username: username,
+                    username: viewerName,
                 });
             }
             const viewer = room.viewers.get(socket.id);
+            viewer.username = viewerName;
             if (viewer.recvTransport && !viewer.recvTransport.closed) viewer.recvTransport.close();
             viewer.recvTransport = transport;
 
@@ -892,7 +898,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             if (socket.id !== room.broadcasterSocketId) {
                 if (!(socket.id in viewers)) viewers[socket.id] = {};
                 viewers[socket.id]['broadcastID'] = broadcastID;
-                viewers[socket.id]['username'] = username;
+                viewers[socket.id]['username'] = viewerName;
             }
 
             log.debug('sfu-createViewerTransport', { broadcastID, socketId: socket.id, transportId: transport.id });
@@ -906,7 +912,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Viewer creates a send transport (for audio/video back to broadcaster)
-    socket.on('sfu-createViewerSendTransport', async ({ broadcastID }, callback) => {
+    on('sfu-createViewerSendTransport', async ({ broadcastID }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error(`Room ${broadcastID} does not exist`);
@@ -936,7 +942,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
         }
     });
 
-    socket.on('sfu-closeViewerSendTransport', ({ broadcastID }) => {
+    on('sfu-closeViewerSendTransport', ({ broadcastID }) => {
         const room = getRoom(broadcastID);
         if (!room) return;
         try {
@@ -953,7 +959,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Connect viewer receive transport
-    socket.on('sfu-connectViewerTransport', async ({ broadcastID, dtlsParameters }, callback) => {
+    on('sfu-connectViewerTransport', async ({ broadcastID, dtlsParameters }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -976,7 +982,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Connect viewer send transport
-    socket.on('sfu-connectViewerSendTransport', async ({ broadcastID, dtlsParameters }, callback) => {
+    on('sfu-connectViewerSendTransport', async ({ broadcastID, dtlsParameters }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -999,7 +1005,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Viewer produces (sends audio/video to SFU for broadcaster to see)
-    socket.on('sfu-viewerProduce', async ({ broadcastID, kind, rtpParameters, appData }, callback) => {
+    on('sfu-viewerProduce', async ({ broadcastID, kind, rtpParameters, appData }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1038,7 +1044,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Consume a producer (viewer subscribes to broadcaster's stream)
-    socket.on('sfu-consume', async ({ broadcastID, producerId, rtpCapabilities }, callback) => {
+    on('sfu-consume', async ({ broadcastID, producerId, rtpCapabilities }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1088,7 +1094,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Broadcaster consumes viewer's stream
-    socket.on('sfu-broadcasterConsume', async ({ broadcastID, producerId, rtpCapabilities }, callback) => {
+    on('sfu-broadcasterConsume', async ({ broadcastID, producerId, rtpCapabilities }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1139,7 +1145,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Resume consumer
-    socket.on('sfu-resumeConsumer', async ({ broadcastID, consumerId }, callback) => {
+    on('sfu-resumeConsumer', async ({ broadcastID, consumerId }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1185,7 +1191,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Get existing viewer producers (for broadcaster reconnect)
-    socket.on('sfu-getViewerProducers', (broadcastID, callback) => {
+    on('sfu-getViewerProducers', (broadcastID, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) {
@@ -1215,7 +1221,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Data channel messages through socket.io (SFU mode replacement for WebRTC data channels)
-    socket.on('sfu-dataMessage', ({ broadcastID, method, action, targetId }) => {
+    on('sfu-dataMessage', ({ broadcastID, method, action, targetId }) => {
         const room = getRoom(broadcastID);
         if (!room) return;
         try {
@@ -1225,22 +1231,14 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
         }
 
         const isBroadcaster = socket.id === room.broadcasterSocketId;
+        const message = isBroadcaster
+            ? buildBroadcasterMessage(socket.id, method, action)
+            : buildViewerMessage(socket.id, room.viewers.get(socket.id)?.username, method, action);
+        if (!message) return;
 
-        if (method === 'message' || method === 'deleteMessage' || method === 'clearMessages') {
-            if (!action || typeof action !== 'object') return;
-            if (!isBroadcaster) {
-                if (method === 'clearMessages') return;
-                // Messages are matched by sender id, so viewers can only delete their own
-                action.id = socket.id;
-            }
-            if (method === 'message' && typeof action.messageId !== 'string') action.messageId = randomUUID();
-        }
-
-        const message = { method, action };
-
-        if (targetId && targetId !== '*') {
-            if (targetId !== room.broadcasterSocketId && !room.viewers.has(targetId)) return;
-            // Send to specific peer
+        // Only the broadcaster can target a specific viewer
+        if (isBroadcaster && targetId && targetId !== '*') {
+            if (!room.viewers.has(targetId)) return;
             io.to(targetId).emit('sfu-dataMessage', message);
         } else if (isBroadcaster) {
             // Broadcaster -> all viewers (exclude broadcaster's own viewer entry)
@@ -1270,7 +1268,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Pause/resume producer
-    socket.on('sfu-pauseProducer', async ({ broadcastID, producerId }, callback) => {
+    on('sfu-pauseProducer', async ({ broadcastID, producerId }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1290,7 +1288,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
         }
     });
 
-    socket.on('sfu-resumeProducer', async ({ broadcastID, producerId }, callback) => {
+    on('sfu-resumeProducer', async ({ broadcastID, producerId }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1307,7 +1305,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     });
 
     // Set preferred layers on a consumer (viewer quality selector)
-    socket.on('sfu-setPreferredLayers', async ({ broadcastID, consumerId, spatialLayer, temporalLayer }, callback) => {
+    on('sfu-setPreferredLayers', async ({ broadcastID, consumerId, spatialLayer, temporalLayer }, callback) => {
         try {
             const room = getRoom(broadcastID);
             if (!room) throw new Error('Room not found');
@@ -1348,6 +1346,60 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
 }
 
 // =====================================================
+// Helpers: rebuild the data messages, so clients can't forge the sender or use methods reserved to the broadcaster
+// =====================================================
+
+function buildChatMessage(id, username, action) {
+    if (typeof action?.message !== 'string') return null;
+    const messageId = typeof action.messageId === 'string' ? action.messageId : randomUUID();
+    return { id, messageId, username: sanitizeUsername(username), message: action.message };
+}
+
+function buildViewerMessage(id, username, method, action) {
+    switch (method) {
+        case 'message': {
+            const chatMessage = buildChatMessage(id, username, action);
+            return chatMessage && { method, action: chatMessage };
+        }
+        case 'deleteMessage':
+            // Messages are matched by sender id, so viewers can only delete their own
+            if (typeof action?.messageId !== 'string') return null;
+            return { method, action: { id, messageId: action.messageId } };
+        case 'audio':
+        case 'video':
+            return { method, action: { id, username: sanitizeUsername(username), enabled: !!action?.enabled } };
+        default:
+            return null;
+    }
+}
+
+function buildBroadcasterMessage(id, method, action) {
+    switch (method) {
+        case 'message': {
+            const chatMessage = buildChatMessage(id, action?.username, action);
+            return chatMessage && { method, action: { ...chatMessage, isBroadcaster: true } };
+        }
+        case 'deleteMessage':
+            if (typeof action?.id !== 'string' || typeof action.messageId !== 'string') return null;
+            return { method, action: { id: action.id, messageId: action.messageId } };
+        case 'audio':
+            return { method, action: { enable: !!action?.enable } };
+        case 'video':
+            return {
+                method,
+                action: { visibility: ['hidden', 'visible'].includes(action?.visibility) ? action.visibility : '' },
+            };
+        case 'clearMessages':
+        case 'mute':
+        case 'hide':
+        case 'disconnect':
+            return { method, action: {} };
+        default:
+            return null;
+    }
+}
+
+// =====================================================
 // Helper: find a producer in broadcaster or viewer producers
 // =====================================================
 
@@ -1381,7 +1433,7 @@ function getProducerSpatialLayers(producer) {
 // Broadcaster disconnect grace period (handles browser refresh)
 // =====================================================
 
-const broadcasterDisconnectTimers = {};
+const broadcasterDisconnectTimers = Object.create(null);
 const BROADCASTER_GRACE_PERIOD_MS = 5000; // 5 seconds for page reload
 
 // =====================================================

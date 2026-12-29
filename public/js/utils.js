@@ -292,8 +292,13 @@ function handleMediaStreamError(error) {
     }
 
     if (shouldHandleGetUserMediaError) {
-        errorMessage += `
-        Check the common <a href="https://blog.addpipe.com/common-getusermedia-errors" target="_blank">getUserMedia errors</a></li>`;
+        const link = document.createElement('a');
+        link.href = 'https://blog.addpipe.com/common-getusermedia-errors';
+        link.target = '_blank';
+        link.textContent = 'getUserMedia errors';
+        const content = document.createElement('div');
+        content.append(`${errorMessage} Check the common `, link);
+        errorMessage = content;
     }
     popupMessage('warning', 'Ops', errorMessage, 'center');
 }

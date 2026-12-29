@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.5.27
+ * @version 1.5.28
  */
 
 require('dotenv').config();
@@ -30,6 +30,7 @@ const swaggerDocument = yaml.load(fs.readFileSync(path.join(__dirname, '/api/swa
 
 const { applyEmbedHeaders, embedAllowedOrigins, embedCsp } = require('./middleware/embedHeaders');
 const { createOidcSessionCheck } = require('./middleware/oidcSocketAuth');
+const { isValidToken, onSafe, sanitizeUsername, redactUrl, redactHeaders, RoomOwners } = require('./security');
 
 const packageJson = require('../package.json');
 
@@ -37,8 +38,10 @@ const logs = require('./logs');
 const { applySantaHatSection } = require('./santaHat');
 const log = new logs('server');
 
-const broadcasters = {}; // collect broadcasters grouped by socket.id
-const viewers = {}; // collect viewers grouped by socket.id
+// No prototype: the keys can come from clients (e.g. '__proto__')
+const broadcasters = Object.create(null); // collect broadcasters grouped by socket.id
+const viewers = Object.create(null); // collect viewers grouped by socket.id
+const roomOwners = new RoomOwners();
 
 // Broadcasting mode: 'p2p' (mesh) or 'sfu' (mediasoup)
 const broadcastingMode = (process.env.BROADCASTING || 'p2p').toLowerCase();
@@ -292,7 +295,7 @@ app.use((req, res, next) => {
     log.debug('New request:', {
         body,
         method: req.method,
-        path: req.originalUrl,
+        path: redactUrl(req.originalUrl),
     });
     next();
 });
@@ -300,7 +303,7 @@ app.use((req, res, next) => {
 app.use((err, req, res, next) => {
     if (err instanceof SyntaxError || err.status === 400 || 'body' in err) {
         log.error('Request Error', {
-            header: req.headers,
+            header: redactHeaders(req.headers),
             body: req.body,
             error: err.message,
         });
@@ -314,7 +317,7 @@ app.use((err, req, res, next) => {
             // headers: req.headers,
             // body: req.body,
             method: req.method,
-            path: req.originalUrl,
+            path: redactUrl(req.originalUrl),
         });
         next();
     }
@@ -415,7 +418,8 @@ app.get('/broadcast', OIDCAuth, (req, res) => {
     //http://localhost:3016/broadcast?id=123&name=broadcaster
     const { id, name, token } = req.query;
     if (!id || !name) return notFound(res);
-    if (adminOnlyBroadcast && !isValidAdminToken(token)) {
+    // Without a token in the URL, the page sends the one kept in its session storage over the socket
+    if (adminOnlyBroadcast && token !== undefined && !isValidAdminToken(token)) {
         return res.redirect(`/viewer?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`);
     }
     return res.sendFile(html.broadcast);
@@ -437,7 +441,7 @@ app.post(`${apiBasePath}/join`, (req, res) => {
     const api = new ServerApi(host, authorization, apiKeySecret);
     if (!api.isAuthorized()) {
         log.debug('MiroTalk get join - Unauthorized', {
-            header: req.headers,
+            header: redactHeaders(req.headers),
             body: req.body,
         });
         return res.status(403).json({ error: 'Unauthorized!' });
@@ -445,7 +449,7 @@ app.post(`${apiBasePath}/join`, (req, res) => {
     const joinURL = api.getJoinURL(req.body);
     res.json({ join: joinURL });
     log.debug('MiroTalk get join - Authorized', {
-        header: req.headers,
+        header: redactHeaders(req.headers),
         body: req.body,
         join: joinURL,
     });
@@ -515,18 +519,12 @@ io.sockets.on('connection', (socket) => {
         sfuHandler.handleSfuConnection(socket, io, broadcasters, viewers);
 
         // SFU still needs broadcaster/viewer registration for room management
-        socket.on('broadcaster', async (broadcastID, token, callback) => {
-            const respond = typeof callback === 'function' ? callback : () => {};
+        onSafe(socket, 'broadcaster', async ([broadcastID, token, key], respond) => {
             if (!sfuHandler.isValidBroadcastID(broadcastID)) {
                 respond({ error: 'Invalid broadcast ID' });
                 return;
             }
-            const rejection = getBroadcasterRejection(socket, token);
-            if (rejection) {
-                socket.emit('broadcasterRejected', rejection);
-                respond({ error: rejection });
-                return;
-            }
+            if (!authorizeBroadcaster(socket, broadcastID, token, key, respond)) return;
             if (sfuHandler.isRtmpSourceActive(broadcastID)) {
                 try {
                     if (!socket.data.sfuBroadcasterIds) socket.data.sfuBroadcasterIds = new Set();
@@ -555,44 +553,47 @@ io.sockets.on('connection', (socket) => {
                 respond({ error: error.message });
             }
         });
-        socket.on('viewer', (broadcastID, username, callback) => {
-            const respond = typeof callback === 'function' ? callback : () => {};
+        onSafe(socket, 'viewer', ([broadcastID, username], respond) => {
             if (!sfuHandler.isValidBroadcastID(broadcastID)) {
                 respond({ error: 'Invalid broadcast ID' });
                 return;
             }
             if (!socket.data.sfuViewerIds) socket.data.sfuViewerIds = new Set();
             socket.data.sfuViewerIds.add(broadcastID);
-            handleViewerSfu(socket, broadcastID, username);
+            handleViewerSfu(socket, broadcastID, sanitizeUsername(username));
             respond({ registered: true });
         });
     } else {
         // P2P mode: original mesh signaling
-        socket.on('broadcaster', (broadcastID, token) => {
-            const rejection = getBroadcasterRejection(socket, token);
-            if (rejection) {
-                socket.emit('broadcasterRejected', rejection);
-                return;
-            }
+        onSafe(socket, 'broadcaster', ([broadcastID, token, key], respond) => {
+            if (!authorizeBroadcaster(socket, broadcastID, token, key, respond)) return;
             handleBroadcaster(socket, broadcastID);
         });
-        socket.on('viewer', (broadcastID, username) => {
-            handleViewer(socket, broadcastID, username);
+        onSafe(socket, 'viewer', ([broadcastID, username]) => {
+            if (!isRoomId(broadcastID)) return;
+            handleViewer(socket, broadcastID, sanitizeUsername(username));
         });
-        socket.on('offer', (id, message) => {
+        onSafe(socket, 'offer', ([id, message]) => {
+            if (!isBroadcasterOf(socket.id, id)) return;
             socket.to(id).emit('offer', socket.id, message, iceServers);
         });
-        socket.on('answer', (id, message) => {
+        onSafe(socket, 'answer', ([id, message]) => {
+            if (!isBroadcasterOf(id, socket.id)) return;
             socket.to(id).emit('answer', socket.id, message);
         });
-        socket.on('candidate', (id, message) => {
+        onSafe(socket, 'candidate', ([id, message]) => {
+            if (!isBroadcasterOf(socket.id, id) && !isBroadcasterOf(id, socket.id)) return;
             socket.to(id).emit('candidate', socket.id, message);
         });
     }
 
-    socket.on('disconnectViewer', (broadcastID, viewerId) => {
-        if (broadcasters[broadcastID] !== socket.id) return;
-        if (viewers[viewerId]?.broadcastID !== broadcastID) return;
+    // Lets the broadcast page check its access before asking for the camera
+    onSafe(socket, 'authorizeBroadcaster', ([broadcastID, token, key], respond) => {
+        if (authorizeBroadcaster(socket, broadcastID, token, key, respond)) respond({ authorized: true });
+    });
+
+    onSafe(socket, 'disconnectViewer', ([broadcastID, viewerId]) => {
+        if (!isBroadcasterOf(socket.id, viewerId) || viewers[viewerId].broadcastID !== broadcastID) return;
 
         const viewerSocket = io.sockets.sockets.get(viewerId);
         if (!viewerSocket) return;
@@ -601,10 +602,34 @@ io.sockets.on('connection', (socket) => {
         viewerSocket.disconnect(true);
     });
 
-    socket.on('disconnect', (reason) => {
+    onSafe(socket, 'disconnect', ([reason]) => {
+        roomOwners.release(socket.id);
         handleDisconnect(socket, reason);
     });
 });
+
+function isRoomId(broadcastID) {
+    return typeof broadcastID === 'string' && broadcastID !== '';
+}
+
+// Socket.io sends to everyone when the target is an empty list, so ids from clients must be checked before relaying
+function isBroadcasterOf(broadcasterId, viewerId) {
+    if (typeof broadcasterId !== 'string' || typeof viewerId !== 'string') return false;
+    const viewer = viewers[viewerId];
+    return !!viewer && broadcasters[viewer.broadcastID] === broadcasterId;
+}
+
+// Reports the rejection to the client, and reserves the room for this broadcaster when accepted
+function authorizeBroadcaster(socket, broadcastID, token, key, respond) {
+    let rejection = isRoomId(broadcastID) ? getBroadcasterRejection(socket, token) : 'Invalid broadcast ID';
+    if (!rejection && !roomOwners.claim(broadcastID, socket.id, key)) {
+        rejection = 'This room already has a broadcaster';
+    }
+    if (!rejection) return true;
+    socket.emit('broadcasterRejected', rejection);
+    respond({ error: rejection });
+    return false;
+}
 
 // Same rules as the /broadcast page: OIDC login when enabled, plus the admin token when required
 function getBroadcasterRejection(socket, token) {
@@ -614,8 +639,6 @@ function getBroadcasterRejection(socket, token) {
 }
 
 function handleBroadcaster(socket, broadcastID) {
-    // No broadcastID in broadcasters init
-    if (!(broadcastID in broadcasters)) broadcasters[broadcastID] = {};
     broadcasters[broadcastID] = socket.id;
     log.debug('Broadcasters', broadcasters);
 
@@ -648,7 +671,9 @@ function handleViewer(socket, broadcastID, username) {
     viewers[socket.id]['username'] = username;
     log.debug('Viewers', viewers);
     // From Viewers socket emit to specified broadcaster.id
-    socket.to(broadcasters[broadcastID]).emit('viewer', socket.id, iceServers, username);
+    if (broadcasters[broadcastID]) {
+        socket.to(broadcasters[broadcastID]).emit('viewer', socket.id, iceServers, username);
+    }
 }
 
 function handleViewerSfu(socket, broadcastID, username) {
@@ -711,16 +736,20 @@ function sendToBroadcasterViewers(socket, broadcastID, message) {
     }
 }
 
-// HMAC-based constant-time token comparison (avoids length and timing leaks)
 function isValidAdminToken(provided) {
     return isValidToken(provided, adminToken);
 }
 
-function isValidToken(provided, expected) {
-    if (typeof provided !== 'string') return false;
-    if (typeof expected !== 'string' || !expected) return false;
-    const hmac = (val) => crypto.createHmac('sha256', 'token-cmp').update(val).digest();
-    return crypto.timingSafeEqual(hmac(provided), hmac(expected));
+// Startup logs must not contain secrets
+function getLoggableSecurityConfig() {
+    const { issuerBaseURL, baseURL, clientID, authRequired } = OIDC.config;
+    return {
+        oidc: OIDC.enabled
+            ? { baseUrlDynamic: OIDC.baseUrlDynamic, issuerBaseURL, baseURL, clientID, authRequired }
+            : false,
+        iceServers: iceServers.map(({ urls }) => urls),
+        apiKeySecret: process.env.API_KEY_SECRET ? 'configured' : 'not configured, using the public default',
+    };
 }
 
 function getEnvBoolean(key, force_true_if_undefined = false) {
@@ -735,8 +764,7 @@ async function ngrokStart() {
         const tunnelHttps = listener.url();
         log.info('Server is running', {
             trustProxy: trustProxy,
-            oidc: OIDC.enabled ? OIDC : false,
-            iceServers: iceServers,
+            ...getLoggableSecurityConfig(),
             cors: corsOptions,
             embed: {
                 allowedOrigins: embedAllowedOrigins.length ? embedAllowedOrigins : 'any',
@@ -747,7 +775,6 @@ async function ngrokStart() {
             ngrokViewer: `${tunnelHttps}/${viewer}`,
             ngrokViewerHome: `${tunnelHttps}/${viewerHome}`,
             apiDocs: apiDocs,
-            apiKeySecret: apiKeySecret,
             environment: process.env.NODE_ENV || 'development',
             nodeVersion: process.versions.node,
             app_version: packageJson.version,
@@ -778,8 +805,7 @@ async function startServer() {
             log.info('Server is running', {
                 broadcastingMode: broadcastingMode,
                 trustProxy: trustProxy,
-                oidc: OIDC.enabled ? OIDC : false,
-                iceServers: iceServers,
+                ...getLoggableSecurityConfig(),
                 cors: corsOptions,
                 embed: {
                     allowedOrigins: embedAllowedOrigins.length ? embedAllowedOrigins : 'any',
@@ -790,7 +816,6 @@ async function startServer() {
                 viewer: `${host}/${viewer}`,
                 viewerHome: `${host}/${viewerHome}`,
                 apiDocs: apiDocs,
-                apiKeySecret: apiKeySecret,
                 environment: process.env.NODE_ENV || 'development',
                 nodeVersion: process.versions.node,
                 app_version: packageJson.version,
