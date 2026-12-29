@@ -971,6 +971,9 @@ video.addEventListener('emptied', syncSettingsVideoPreview);
 new MutationObserver(syncSettingsVideoPreview).observe(video, { attributes: true, attributeFilter: ['class'] });
 
 function toggleSettings() {
+    // Only one side panel at a time, they share the same space
+    if (messagesFormOpen) toggleMessagesForm();
+    if (viewersFormOpen) toggleViewersForm();
     settingsFormOpen = !settingsFormOpen;
     settingsForm.classList.toggle('panel-open', settingsFormOpen);
     syncSettingsVideoPreview();
@@ -1390,6 +1393,7 @@ function sendBroadcasterMessage() {
 }
 
 function toggleMessagesForm() {
+    if (settingsFormOpen) toggleSettings();
     messagesFormOpen = !messagesFormOpen;
     messagesForm.classList.toggle('panel-open', messagesFormOpen);
     if (viewersFormOpen) {
@@ -1502,6 +1506,7 @@ function toggleViewersForm() {
     if (!viewersFormOpen && !thereIsPeerConnections()) {
         return popupMessage('toast', 'Viewers', "There isn't connected viewers", 'top');
     }
+    if (settingsFormOpen) toggleSettings();
     viewersFormOpen = !viewersFormOpen;
     viewersForm.classList.toggle('panel-open', viewersFormOpen);
     if (messagesFormOpen) {

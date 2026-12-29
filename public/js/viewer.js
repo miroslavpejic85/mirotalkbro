@@ -824,6 +824,7 @@ messagesClean.addEventListener('click', cleanViewerMessages);
 messagesSave.addEventListener('click', saveViewerMessages);
 
 function toggleMessages() {
+    if (settingsFormOpen) toggleSettings();
     messagesFormOpen = !messagesFormOpen;
     messagesForm.classList.toggle('panel-open', messagesFormOpen);
 }
@@ -875,6 +876,8 @@ settingsBtn.addEventListener('click', toggleSettings);
 settingsCloseBtn.addEventListener('click', toggleSettings);
 
 function toggleSettings() {
+    // Only one side panel at a time, they share the same space
+    if (messagesFormOpen) toggleMessages();
     settingsFormOpen = !settingsFormOpen;
     settingsForm.classList.toggle('panel-open', settingsFormOpen);
 }
