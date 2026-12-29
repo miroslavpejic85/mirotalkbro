@@ -145,6 +145,7 @@ let sfuJoinPromise = null;
 let isFirstConnect = true; // track first vs reconnect
 let isBroadcasterConnected = false; // track if broadcaster is present
 let isExternalSource = false;
+let firstFrameTimer = null;
 
 const socket = io.connect(window.location.origin);
 
@@ -165,10 +166,6 @@ socket.on('broadcastingMode', async (mode) => {
 
     if (isFirstConnect) {
         isFirstConnect = false;
-        if (broadcastingMode === 'sfu') {
-            const { sourceType } = await sfuSocketRequest('sfu-getSourceType', broadcastID);
-            setExternalSourceMode(sourceType === 'rtmp');
-        }
         // P2P can't add tracks after the offer/answer, so it waits for the devices; SFU joins right away
         viewerMediaReady = checkViewerAudioVideo().catch(handleError);
         if (broadcastingMode === 'p2p') await viewerMediaReady;
@@ -245,7 +242,7 @@ socket.on('offer', async (id, description, iceServers) => {
     peerConnection.ontrack = (event) => {
         saveRecording();
         attachStream(event.streams[0]);
-        hideElement(awaitingBroadcaster);
+        waitForFirstFrame(event.streams[0]);
     };
 
     peerConnection.onicecandidate = (event) => {
@@ -317,58 +314,52 @@ async function performSfuJoinBroadcast() {
     sfuJoined = true;
 
     try {
-        await sfuSocketRequest('viewer', broadcastID, username);
-
-        // Initialize device
-        if (!sfuDevice || !sfuDevice.loaded) {
-            if (typeof mediasoupClient === 'undefined') {
-                console.error('mediasoup-client library not loaded');
-                return;
-            }
-            if (!sfuDevice) sfuDevice = new mediasoupClient.Device();
-            const { rtpCapabilities, notLive } = await sfuSocketRequest('sfu-getRtpCapabilities', broadcastID);
-            if (notLive) {
-                // Wait for the 'broadcaster' event to join
-                sfuJoined = false;
-                return;
-            }
-            await sfuDevice.load({ routerRtpCapabilities: rtpCapabilities });
-            console.log('SFU Device loaded', { loaded: sfuDevice.loaded });
+        if (typeof mediasoupClient === 'undefined') {
+            console.error('mediasoup-client library not loaded');
+            return;
         }
 
-        // Create recv transport
-        if (!sfuRecvTransport) {
-            const transportParams = await sfuSocketRequest('sfu-createViewerTransport', {
-                broadcastID,
-                username,
-            });
+        // Sent together to save round trips: the server handles them in order, so 'viewer' registers first
+        const [, { rtpCapabilities, notLive }, { producers, sourceType, notLive: noRoom, ...transportParams }] =
+            await Promise.all([
+                sfuSocketRequest('viewer', broadcastID, username),
+                sfuSocketRequest('sfu-getRtpCapabilities', broadcastID),
+                sfuSocketRequest('sfu-createViewerTransport', { broadcastID, username }),
+            ]);
 
-            sfuRecvTransport = sfuDevice.createRecvTransport(transportParams);
-
-            sfuRecvTransport.on('connect', async ({ dtlsParameters }, callback, errback) => {
-                try {
-                    await sfuSocketRequest('sfu-connectViewerTransport', {
-                        broadcastID,
-                        dtlsParameters,
-                    });
-                    callback();
-                } catch (error) {
-                    errback(error);
-                }
-            });
-
-            sfuRecvTransport.on('connectionstatechange', (state) => {
-                console.log('SFU Recv Transport state:', state);
-            });
+        if (notLive || noRoom) {
+            // Wait for the 'broadcaster' event to join
+            sfuJoined = false;
+            return;
         }
 
-        // Get existing producers and consume them
-        const { producers, sourceType } = await sfuSocketRequest('sfu-getProducers', broadcastID);
+        sfuDevice = new mediasoupClient.Device();
+        await sfuDevice.load({ routerRtpCapabilities: rtpCapabilities });
+        console.log('SFU Device loaded', { loaded: sfuDevice.loaded });
+
+        sfuRecvTransport = sfuDevice.createRecvTransport(transportParams);
+
+        sfuRecvTransport.on('connect', async ({ dtlsParameters }, callback, errback) => {
+            try {
+                await sfuSocketRequest('sfu-connectViewerTransport', {
+                    broadcastID,
+                    dtlsParameters,
+                });
+                callback();
+            } catch (error) {
+                errback(error);
+            }
+        });
+
+        sfuRecvTransport.on('connectionstatechange', (state) => {
+            console.log('SFU Recv Transport state:', state);
+        });
+
+        // Consume the existing producers together and attach them once
         setExternalSourceMode(sourceType === 'rtmp');
         if (producers.length > 0) isBroadcasterConnected = true;
-        for (const { producerId, kind } of producers) {
-            await sfuConsumeProducer(producerId, kind);
-        }
+        await Promise.all(producers.map(({ producerId, kind }) => sfuConsumeProducer(producerId, kind)));
+        sfuAttachConsumers();
 
         // If viewer has a send stream, produce it
         if (viewerStream) {
@@ -409,28 +400,11 @@ async function sfuConsumeProducer(producerId, kind) {
             appData: { consumerType, spatialLayers },
         });
 
-        // Enlarge the receiver playout buffer for smoother playback under loss.
-        applySfuJitterBuffer(consumer);
-
         sfuConsumers.set(producerId, consumer);
 
         // Resume the consumer on the server
         await sfuSocketRequest('sfu-resumeConsumer', { broadcastID, consumerId });
 
-        // Build a new MediaStream with all active consumer tracks
-        const tracks = [];
-        for (const [, c] of sfuConsumers) {
-            if (c.track && !c.closed) {
-                tracks.push(c.track);
-            }
-        }
-        const stream = new MediaStream(tracks);
-        // Recording is bound to the previous stream: save it before swapping (same as P2P ontrack)
-        saveRecording();
-        attachStream(stream);
-        video.play().catch(() => {});
-
-        hideElement(awaitingBroadcaster);
         console.log('SFU consuming', { producerId, kind, consumerId });
 
         consumer.on('trackended', () => {
@@ -452,11 +426,31 @@ async function sfuConsumeProducer(producerId, kind) {
     }
 }
 
+// Play all active consumer tracks in one MediaStream
+function sfuAttachConsumers() {
+    const tracks = [...sfuConsumers.values()].filter((c) => c.track && !c.closed).map((c) => c.track);
+    if (!tracks.length) return;
+
+    // Already attached: swapping the stream again would restart the playback
+    const current = video.srcObject ? video.srcObject.getTracks() : [];
+    if (current.length === tracks.length && tracks.every((track) => current.includes(track))) return;
+
+    const stream = new MediaStream(tracks);
+    // Recording is bound to the previous stream: save it before swapping (same as P2P ontrack)
+    saveRecording();
+    attachStream(stream);
+    waitForFirstFrame(stream);
+    video.play().catch(() => {});
+}
+
 // Handle new producer from broadcaster (when broadcast starts or track changes)
 socket.on('sfu-newProducer', async ({ producerId, kind, source }) => {
     if (broadcastingMode !== 'sfu') return;
     if (source === 'rtmp') setExternalSourceMode(true);
+    // Announced while the join is still setting up the transport
+    if (!sfuRecvTransport && sfuJoinPromise) await sfuJoinPromise;
     await sfuConsumeProducer(producerId, kind);
+    sfuAttachConsumers();
 });
 
 // Handle producer closed
@@ -488,6 +482,7 @@ socket.on('sfu-producerReplaced', async ({ oldProducerId, newProducerId, kind })
 
     // Consume new producer
     await sfuConsumeProducer(newProducerId, kind);
+    sfuAttachConsumers();
 });
 
 async function sfuProduceViewerStream() {
@@ -1147,7 +1142,22 @@ function applyViewerMediaButtons() {
     elementDisplay(videoBtn, canShow && hasVideo && viewerSettings.buttons.video);
 }
 
+// Keep the waiting message until something is visible. The timeout covers broadcasts that never send
+// a frame: audio only (short, video may be about to follow) or a stalled camera.
+function waitForFirstFrame(stream) {
+    clearTimeout(firstFrameTimer);
+    firstFrameTimer = setTimeout(handleFirstFrame, stream.getVideoTracks().length ? 5000 : 2000);
+}
+
+function handleFirstFrame() {
+    clearTimeout(firstFrameTimer);
+    hideElement(awaitingBroadcaster);
+    // Enlarge the playout buffer only now: set earlier, it would hold back the first frame
+    for (const [, consumer] of sfuConsumers) applySfuJitterBuffer(consumer);
+}
+
 video.addEventListener('loadeddata', () => {
+    if (video.videoWidth) handleFirstFrame();
     video.play().catch((error) => {
         console.error('Autoplay failed', error.message);
         popupEnableAutoPlay();

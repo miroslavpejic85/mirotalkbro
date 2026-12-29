@@ -729,16 +729,29 @@ async function applySfuDegradationPreference(producer) {
     }
 }
 
+/**
+ * Enlarges the receiver playout buffer for smoother playback under loss.
+ * Raised in small steps: a single jump would freeze the picture for as long as the buffer takes to fill.
+ */
 function applySfuJitterBuffer(consumer) {
-    if (!sfuTuning.viewerJitterBufferTarget) return;
+    const target = sfuTuning.viewerJitterBufferTarget;
     const receiver = consumer && consumer.rtpReceiver;
-    if (receiver && 'jitterBufferTarget' in receiver) {
+    if (!target || !receiver || !('jitterBufferTarget' in receiver)) return;
+    if (receiver.jitterBufferTarget !== null) return; // already applied
+
+    let current = 0;
+    const raise = () => {
+        current = Math.min(current + 20, target);
         try {
-            receiver.jitterBufferTarget = sfuTuning.viewerJitterBufferTarget;
+            receiver.jitterBufferTarget = current;
         } catch (error) {
             console.warn('Unable to set SFU jitter buffer target', error);
+            current = target;
         }
-    }
+        if (current >= target || consumer.closed) clearInterval(timer);
+    };
+    const timer = setInterval(raise, 200);
+    raise();
 }
 
 /**

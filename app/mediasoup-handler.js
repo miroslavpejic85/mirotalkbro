@@ -51,6 +51,15 @@ function requireRoomMember(socket, room, broadcastID) {
     }
 }
 
+// Viewer arrived before the broadcaster went live: it will rejoin on the 'broadcaster' event
+function isWaitingForBroadcaster(socket, broadcastID) {
+    return (
+        !getRoom(broadcastID) &&
+        !socket.data.sfuBroadcasterIds?.has(broadcastID) &&
+        !!socket.data.sfuViewerIds?.has(broadcastID)
+    );
+}
+
 // =====================================================
 // Network helpers
 // =====================================================
@@ -723,8 +732,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             if (!isValidBroadcastID(broadcastID)) throw new Error('Invalid broadcast ID');
             let room = getRoom(broadcastID);
             const isRegisteredBroadcaster = socket.data.sfuBroadcasterIds?.has(broadcastID);
-            if (!room && !isRegisteredBroadcaster && socket.data.sfuViewerIds?.has(broadcastID)) {
-                // Viewer arrived before the broadcaster went live: it will rejoin on the 'broadcaster' event
+            if (isWaitingForBroadcaster(socket, broadcastID)) {
                 log.debug('sfu-getRtpCapabilities broadcast not live yet', { broadcastID });
                 return callback({ notLive: true });
             }
@@ -859,6 +867,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
     // Viewer creates a receive transport
     socket.on('sfu-createViewerTransport', async ({ broadcastID, username }, callback) => {
         try {
+            if (isWaitingForBroadcaster(socket, broadcastID)) return callback({ notLive: true });
             const room = getRoom(broadcastID);
             if (!room) throw new Error(`Room ${broadcastID} does not exist`);
             requireRoomMember(socket, room, broadcastID);
@@ -887,7 +896,9 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             }
 
             log.debug('sfu-createViewerTransport', { broadcastID, socketId: socket.id, transportId: transport.id });
-            callback(params);
+            // List the producers in the same tick the viewer is registered: later ones are notified by 'sfu-newProducer'
+            const producers = [...room.producers.values()].map(({ id, kind }) => ({ producerId: id, kind }));
+            callback({ ...params, producers, sourceType: getRoomSourceType(broadcastID) });
         } catch (error) {
             log.error('sfu-createViewerTransport error', error.message);
             callback({ error: error.message });
@@ -1169,32 +1180,6 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             callback({ resumed: true });
         } catch (error) {
             log.error('sfu-resumeConsumer error', error.message);
-            callback({ error: error.message });
-        }
-    });
-
-    // Let a viewer know the source type before it asks for camera/mic permission
-    socket.on('sfu-getSourceType', (broadcastID, callback) => {
-        callback({ sourceType: getRoomSourceType(broadcastID) });
-    });
-
-    // Get current producers (for viewer joining an existing broadcast)
-    socket.on('sfu-getProducers', (broadcastID, callback) => {
-        try {
-            const room = getRoom(broadcastID);
-            if (!room) {
-                callback({ producers: [], sourceType: 'none' });
-                return;
-            }
-            requireRoomMember(socket, room, broadcastID);
-            const producers = [];
-            for (const [producerId, producer] of room.producers) {
-                producers.push({ producerId, kind: producer.kind, source: producer.appData.source || 'browser' });
-            }
-            log.debug('sfu-getProducers', { broadcastID, count: producers.length });
-            callback({ producers, sourceType: getRoomSourceType(broadcastID) });
-        } catch (error) {
-            log.error('sfu-getProducers error', error.message);
             callback({ error: error.message });
         }
     });

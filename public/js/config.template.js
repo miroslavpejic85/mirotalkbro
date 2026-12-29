@@ -95,6 +95,7 @@ const sfuTuning = {
     /**
      * Receiver-side playout buffer (ms) for viewers consuming the broadcaster.
      * 0 disables the override (interactive default). Larger = smoother under loss.
+     * Applied once the first frame is visible, so it does not delay the start of the video.
      * - 500–1000 ms  — good uplinks, keeps latency low, absorbs minor jitter. Best if any near-real-time interaction (Q&A, chat reactions) matters.
      * - 1500–2000 ms — solid default for a variable uplink with observable packet loss. Best all-round choice for one-way webinars/presentations.
      * - 3000–4000 ms — very lossy/unstable uplinks where continuity is everything and latency is irrelevant (e.g. pure playback).
