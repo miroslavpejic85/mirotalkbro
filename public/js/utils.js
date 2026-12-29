@@ -309,6 +309,44 @@ function saveDataToFile(dataURL, fileName) {
     }, 100);
 }
 
+// Links a rendered message to its sender, its id and its entry in the saved messages
+function trackChatMessage(element, id, messageId, data) {
+    element.chatMessage = { id, messageId, data };
+}
+
+function removeChatMessage(area, messages, { id, messageId }) {
+    for (const element of [...area.children]) {
+        const { id: senderId, messageId: elementMessageId, data } = element.chatMessage;
+        if (senderId !== id || elementMessageId !== messageId) continue;
+        element.remove();
+        messages.splice(messages.indexOf(data), 1);
+    }
+}
+
+function createDeleteMessageButton(onConfirm) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-message-delete';
+    button.title = 'Delete for everyone';
+    button.setAttribute('aria-label', 'Delete message for everyone');
+    button.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
+    button.addEventListener('click', () => {
+        Swal.fire({
+            position: 'top',
+            title: 'Delete message',
+            text: 'Do you want to delete this message for everyone?',
+            showDenyButton: true,
+            confirmButtonText: 'Yes',
+            denyButtonText: 'No',
+            showClass: { popup: 'animate__animated animate__fadeInDown' },
+            hideClass: { popup: 'animate__animated animate__fadeOutUp' },
+        }).then((result) => {
+            if (result.isConfirmed) onConfirm();
+        });
+    });
+    return button;
+}
+
 function saveAllMessages(messages) {
     const fileName = getDataTimeString() + '-messages.txt';
     let a = document.createElement('a');

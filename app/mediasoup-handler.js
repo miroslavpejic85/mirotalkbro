@@ -9,6 +9,7 @@
 
 const mediasoup = require('mediasoup');
 const { spawn } = require('child_process');
+const { randomUUID } = require('crypto');
 const dgram = require('dgram');
 const os = require('os');
 const fs = require('fs');
@@ -1238,13 +1239,25 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             return;
         }
 
+        const isBroadcaster = socket.id === room.broadcasterSocketId;
+
+        if (method === 'message' || method === 'deleteMessage' || method === 'clearMessages') {
+            if (!action || typeof action !== 'object') return;
+            if (!isBroadcaster) {
+                if (method === 'clearMessages') return;
+                // Messages are matched by sender id, so viewers can only delete their own
+                action.id = socket.id;
+            }
+            if (method === 'message' && typeof action.messageId !== 'string') action.messageId = randomUUID();
+        }
+
         const message = { method, action };
 
         if (targetId && targetId !== '*') {
             if (targetId !== room.broadcasterSocketId && !room.viewers.has(targetId)) return;
             // Send to specific peer
             io.to(targetId).emit('sfu-dataMessage', message);
-        } else if (socket.id === room.broadcasterSocketId) {
+        } else if (isBroadcaster) {
             // Broadcaster -> all viewers (exclude broadcaster's own viewer entry)
             for (const [viewerSocketId] of room.viewers) {
                 if (viewerSocketId !== socket.id) {
@@ -1253,7 +1266,7 @@ function handleSfuConnection(socket, io, broadcasters, viewers) {
             }
         } else {
             // Viewer -> broadcaster + all other viewers (public chat)
-            if (method === 'message') {
+            if (method === 'message' || method === 'deleteMessage') {
                 if (room.broadcasterSocketId) {
                     io.to(room.broadcasterSocketId).emit('sfu-dataMessage', message);
                 }

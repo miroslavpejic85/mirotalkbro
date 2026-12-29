@@ -98,7 +98,7 @@ function loadViewerToolTip() {
         { element: fullScreenOff, text: 'Disable full screen', position: 'top' },
         { element: settingsBtn, text: 'Toggle settings', position: 'top' },
         { element: messagesSave, text: 'Save messages', position: 'bottom' },
-        { element: messagesClean, text: 'Clear messages', position: 'bottom' },
+        { element: messagesClean, text: 'Clear messages for you', position: 'bottom' },
         { element: messagesCloseBtn, text: 'Close messages', position: 'bottom' },
         { element: audioOutputTestBtn, text: 'Test speaker', position: 'top' },
         { element: messageEmoji, text: 'Emoji', position: 'top' },
@@ -152,6 +152,8 @@ socket.on('disconnect', () => {
     console.log('Socket disconnected, waiting for reconnect...');
     const reconnectingOverlay = document.getElementById('reconnectingOverlay');
     if (reconnectingOverlay) reconnectingOverlay.classList.add('active');
+    // A new connection gets a new sender id, which no longer owns the messages sent so far
+    viewerMessagesArea.querySelectorAll('.chat-message-delete').forEach((button) => button.remove());
 });
 
 // Server tells us which mode to use
@@ -679,8 +681,16 @@ function handleDataChannel() {
 function handleDataChannelMessage(data) {
     switch (data.method) {
         case 'message':
-            appendViewerMessage(data.action.message, data.action.username, data.action.isBroadcaster);
+            appendViewerMessage(data.action);
             playSound('message');
+            break;
+        case 'deleteMessage':
+            removeChatMessage(viewerMessagesArea, allViewerMessages, data.action);
+            break;
+        case 'clearMessages':
+            if (allViewerMessages.length === 0) break;
+            clearViewerMessages();
+            popupMessage('toast', 'Broadcaster', 'Broadcaster cleared the messages', 'top');
             break;
         case 'mute':
             if (disableAudio.style.display !== 'none') {
@@ -715,6 +725,7 @@ function handleDataChannelMessage(data) {
     }
 }
 
+// Returns false when the data could not be sent
 function sendToBroadcasterDataChannel(method, action = {}) {
     if (broadcastingMode === 'sfu') {
         // SFU mode: send through socket.io
@@ -723,15 +734,15 @@ function sendToBroadcasterDataChannel(method, action = {}) {
             method,
             action,
         });
-        return;
+        return true;
     }
 
     // P2P mode: send through WebRTC data channel
-    if (!peerConnection || !dataChannel) return;
+    if (!peerConnection || !dataChannel) return false;
 
     if (dataChannel.readyState !== 'open') {
         console.warn('DataChannel is not open. Current state:', dataChannel.readyState);
-        return;
+        return false;
     }
 
     dataChannel.send(
@@ -740,6 +751,7 @@ function sendToBroadcasterDataChannel(method, action = {}) {
             action: action,
         })
     );
+    return true;
 }
 
 // =====================================================
@@ -828,7 +840,7 @@ function cleanViewerMessages() {
         return Swal.fire({
             position: 'top',
             title: 'Clear messages',
-            text: 'Do you want to clear all the messages?',
+            text: 'Do you want to clear all the messages? They will be cleared only for you.',
             showDenyButton: true,
             confirmButtonText: 'Yes',
             denyButtonText: 'No',
@@ -836,12 +848,23 @@ function cleanViewerMessages() {
             hideClass: { popup: 'animate__animated animate__fadeOutUp' },
         }).then((result) => {
             if (result.isConfirmed) {
-                viewerMessagesArea.innerHTML = '';
-                allViewerMessages = [];
+                clearViewerMessages();
             }
         });
     }
     popupMessage('toast', 'Messages', "There isn't messages to delete", 'top');
+}
+
+function clearViewerMessages() {
+    viewerMessagesArea.innerHTML = '';
+    allViewerMessages = [];
+}
+
+function deleteViewerMessage(id, messageId) {
+    if (id !== socket.id || !sendToBroadcasterDataChannel('deleteMessage', { id, messageId })) {
+        return popupMessage('toast', 'Messages', 'Unable to delete the message, connection lost', 'top');
+    }
+    removeChatMessage(viewerMessagesArea, allViewerMessages, { id, messageId });
 }
 
 // =====================================================
@@ -1390,45 +1413,50 @@ messageInput.oninput = function () {
 function sendMessage() {
     const canSend = broadcastingMode === 'sfu' ? sfuJoined && isBroadcasterConnected : !!peerConnection;
     if (canSend && messageInput.value != '') {
-        appendViewerMessage(messageInput.value);
-        sendToBroadcasterDataChannel('message', {
+        const action = {
             id: socket.id,
+            messageId: getUUID4(),
             username: username,
             message: messageInput.value,
-        });
+        };
+        appendViewerMessage(action, true);
+        sendToBroadcasterDataChannel('message', action);
     } else {
         popupMessage('toast', 'Video', 'There is no broadcast connected', 'top');
     }
     messageInput.value = '';
 }
 
-function appendViewerMessage(text, from = null, isBroadcaster = false) {
+function appendViewerMessage({ id, messageId, username: from, message, isBroadcaster }, isSelf = false) {
     const timeNow = getTime();
     const msg = document.createElement('div');
     msg.className = 'viewer-msg';
     const time = document.createElement('div');
     time.className = 'viewer-msg-time';
-    if (from && isBroadcaster) {
+    if (isBroadcaster) {
         const nameSpan = document.createElement('span');
         nameSpan.className = 'viewer-msg-broadcaster';
         nameSpan.innerText = from;
         time.innerText = `${timeNow} - `;
         time.appendChild(nameSpan);
     } else {
-        time.innerText = from ? `${timeNow} - ${from}` : timeNow;
+        time.innerText = isSelf ? timeNow : `${timeNow} - ${from}`;
     }
     const body = document.createElement('div');
     body.className = 'viewer-msg-text';
-    body.innerText = text;
+    body.innerText = message;
     msg.appendChild(time);
     msg.appendChild(body);
+    if (isSelf && id) msg.appendChild(createDeleteMessageButton(() => deleteViewerMessage(id, messageId)));
     viewerMessagesArea.appendChild(msg);
     viewerMessagesArea.scrollTop = viewerMessagesArea.scrollHeight;
-    allViewerMessages.push({
+    const messageData = {
         time: timeNow,
-        from: from || username,
-        message: text,
-    });
+        from: from,
+        message: message,
+    };
+    allViewerMessages.push(messageData);
+    trackChatMessage(msg, id, messageId, messageData);
 }
 
 // =====================================================

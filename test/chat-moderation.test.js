@@ -1,0 +1,90 @@
+'use strict';
+
+const { test, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const sfuHandler = require('../app/mediasoup-handler');
+
+const broadcastID = 'chat-test';
+let sent, sockets;
+
+function connect(id, role) {
+    const handlers = {};
+    const socket = { id, data: { [role]: new Set([broadcastID]) }, on: (event, fn) => (handlers[event] = fn) };
+    const io = { to: (to) => ({ emit: (event, message) => sent.push({ to, ...message }) }) };
+    sfuHandler.handleSfuConnection(socket, io, {}, {});
+    return (method, action, targetId) => handlers['sfu-dataMessage']({ broadcastID, method, action, targetId });
+}
+
+beforeEach(() => {
+    sent = [];
+    sfuHandler.sfuRooms[broadcastID] = {
+        broadcasterSocketId: 'host',
+        viewers: new Map([
+            ['alice', {}],
+            ['bob', {}],
+        ]),
+    };
+    sockets = {
+        host: connect('host', 'sfuBroadcasterIds'),
+        alice: connect('alice', 'sfuViewerIds'),
+    };
+});
+
+afterEach(() => delete sfuHandler.sfuRooms[broadcastID]);
+
+test('SFU: the broadcaster can delete any message and clear the chat for all viewers', () => {
+    sockets.host('deleteMessage', { id: 'alice', messageId: 'm1' }, '*');
+    sockets.host('clearMessages', {}, '*');
+    assert.deepEqual(sent, [
+        { to: 'alice', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
+        { to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
+        { to: 'alice', method: 'clearMessages', action: {} },
+        { to: 'bob', method: 'clearMessages', action: {} },
+    ]);
+});
+
+test('SFU: a viewer deletes only as itself and cannot clear the chat', () => {
+    sockets.alice('deleteMessage', { id: 'bob', messageId: 'm1' });
+    sockets.alice('deleteMessage', { id: 'host', messageId: 'm2' }, 'bob');
+    sockets.alice('clearMessages', {});
+    sockets.alice('clearMessages', {}, 'bob');
+    sockets.alice('deleteMessage', null);
+    assert.deepEqual(sent, [
+        { to: 'host', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
+        { to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } },
+        { to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm2' } },
+    ]);
+});
+
+test('P2P: the broadcaster relays a viewer delete under the real sender id', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/broadcast.js'), 'utf8');
+    const removed = [];
+    const context = vm.createContext({
+        console: { log() {}, error() {} },
+        broadcastingMode: 'p2p',
+        socket: { id: 'host' },
+        peerConnections: { alice: { createDataChannel: () => ({}) } },
+        dataChannels: { bob: {} },
+        messagesArea: {},
+        allMessages: [],
+        removeChatMessage: (area, messages, action) => removed.push({ ...action }),
+        sendToViewersDataChannel: (method, action, to) => sent.push({ to, method, action: { ...action } }),
+    });
+    for (const name of ['handleDataChannels', 'handleDataChannelMessage', 'relayToOtherViewers']) {
+        const start = source.indexOf(`function ${name}(`);
+        vm.runInContext(source.slice(start, source.indexOf('\n}', start) + 2), context);
+    }
+    context.handleDataChannels('alice');
+    const channel = {};
+    context.peerConnections.alice.ondatachannel({ channel });
+
+    channel.onmessage({ data: JSON.stringify({ method: 'deleteMessage', action: { id: 'bob', messageId: 'm1' } }) });
+    channel.onmessage({ data: JSON.stringify({ method: 'clearMessages', action: {} }) });
+
+    assert.deepEqual(removed, [{ id: 'alice', messageId: 'm1' }]);
+    assert.deepEqual(sent, [{ to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } }]);
+});

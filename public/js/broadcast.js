@@ -156,7 +156,7 @@ function loadBroadcasterToolTip() {
         { element: fullScreenOff, text: 'Disable full screen', position: 'top' },
         { element: settingsBtn, text: 'Toggle settings', position: 'top' },
         { element: toggleSettingsBtn, text: 'Toggle settings', position: 'top' },
-        { element: messagesClean, text: 'Clear messages', position: 'top' },
+        { element: messagesClean, text: 'Clear messages for everyone', position: 'top' },
         { element: messagesSave, text: 'Save messages', position: 'top' },
         { element: messagesOpenViewersForm, text: 'Toggle viewers', position: 'top' },
         { element: messagesCloseForm, text: 'Close', position: 'top' },
@@ -764,6 +764,11 @@ function handleDataChannels(id) {
             let data = {};
             try {
                 data = JSON.parse(message.data);
+                if (data.method === 'message' || data.method === 'deleteMessage') {
+                    // Messages are matched by sender id, so viewers can only delete their own
+                    data.action.id = id;
+                    if (typeof data.action.messageId !== 'string') data.action.messageId = getUUID4();
+                }
                 handleDataChannelMessage(data);
                 console.log('Incoming dc data', data);
             } catch (err) {
@@ -776,17 +781,15 @@ function handleDataChannels(id) {
 function handleDataChannelMessage(data) {
     switch (data.method) {
         case 'message':
-            appendMessage(data.action.username, data.action.message);
+            appendMessage(data.action);
             if (isSpeechSynthesisSupported && broadcastSettings.options.speech_msg) {
                 speechMessage(data.action.username, data.action.message);
             }
-            // Relay viewer message to all other viewers (P2P public chat)
-            if (broadcastingMode === 'p2p') {
-                for (let id in dataChannels) {
-                    if (id === socket.id || id === data.action.id) continue;
-                    sendToViewersDataChannel('message', data.action, id);
-                }
-            }
+            relayToOtherViewers(data);
+            break;
+        case 'deleteMessage':
+            removeChatMessage(messagesArea, allMessages, data.action);
+            relayToOtherViewers(data);
             break;
         case 'audio':
             if (!data.action || !data.action.id) break;
@@ -835,6 +838,15 @@ function handleDataChannelMessage(data) {
         default:
             console.error('Data channel message not handled', data);
             break;
+    }
+}
+
+// P2P public chat: viewers are only connected to the broadcaster (in SFU mode the server relays)
+function relayToOtherViewers({ method, action }) {
+    if (broadcastingMode !== 'p2p') return;
+    for (let id in dataChannels) {
+        if (id === socket.id || id === action.id) continue;
+        sendToViewersDataChannel(method, action, id);
     }
 }
 
@@ -1365,14 +1377,15 @@ function sendBroadcasterMessage() {
         return popupMessage('toast', 'Messages', "There isn't connected viewers", 'top');
     }
     if (messageInput.value.trim() === '') return;
-    const message = messageInput.value;
-    appendMessage(username, message, true);
-    sendToViewersDataChannel('message', {
+    const action = {
         id: socket.id,
+        messageId: getUUID4(),
         username: username,
-        message: message,
+        message: messageInput.value,
         isBroadcaster: true,
-    });
+    };
+    appendMessage(action, true);
+    sendToViewersDataChannel('message', action);
     messageInput.value = '';
 }
 
@@ -1396,11 +1409,12 @@ function saveMessages() {
 }
 
 function cleanMessages() {
-    if (allMessages.length != 0) {
+    // After a page refresh the viewers can still have messages that are no longer listed here
+    if (allMessages.length != 0 || thereIsPeerConnections()) {
         return Swal.fire({
             position: 'top',
             title: 'Clear messages',
-            text: 'Do you want to clear all the messages?',
+            text: 'Do you want to clear all the messages for everyone?',
             showDenyButton: true,
             confirmButtonText: `Yes`,
             denyButtonText: `No`,
@@ -1414,13 +1428,19 @@ function cleanMessages() {
                     message = messagesArea.firstChild;
                 }
                 allMessages = [];
+                sendToViewersDataChannel('clearMessages');
             }
         });
     }
     popupMessage('toast', 'Messages', "There isn't messages to delete", 'top');
 }
 
-function appendMessage(username, message, isSelf = false) {
+function deleteMessage(id, messageId) {
+    removeChatMessage(messagesArea, allMessages, { id, messageId });
+    sendToViewersDataChannel('deleteMessage', { id, messageId });
+}
+
+function appendMessage({ id, messageId, username, message }, isSelf = false) {
     playSound('message');
     const timeNow = getTime();
     const messageDiv = document.createElement('div');
@@ -1434,6 +1454,7 @@ function appendMessage(username, message, isSelf = false) {
     messageText.innerText = message;
     messageDiv.appendChild(messageTitle);
     messageDiv.appendChild(messageText);
+    messageDiv.appendChild(createDeleteMessageButton(() => deleteMessage(id, messageId)));
     messagesArea.appendChild(messageDiv);
     messagesArea.scrollTop += 500;
     const messageData = {
@@ -1442,6 +1463,7 @@ function appendMessage(username, message, isSelf = false) {
         message: message,
     };
     allMessages.push(messageData);
+    trackChatMessage(messageDiv, id, messageId, messageData);
     console.log('Message', messageData);
     //
     if (!messagesFormOpen) {

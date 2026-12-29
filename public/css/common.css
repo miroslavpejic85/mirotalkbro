@@ -1313,6 +1313,35 @@ td button:hover {
     text-align: center;
 }
 
+.chat-feed > div {
+    position: relative;
+}
+
+.chat-feed > div:has(.chat-message-delete) {
+    padding-right: 42px;
+}
+
+.chat-message-delete {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: var(--text-secondary);
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    font-size: var(--font-xs);
+}
+
+.chat-message-delete:hover {
+    color: var(--danger-color);
+    background: var(--danger-soft);
+    box-shadow: none;
+    transform: none;
+}
+
 .chat-compose {
     flex: 0 0 auto;
     display: flex;
