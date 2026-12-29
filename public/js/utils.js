@@ -18,7 +18,9 @@ function elementSetColor(elem, color) {
 
 function getTime() {
     const date = new Date();
-    return date.getHours() + ':' + date.getMinutes() + ':' + date.getSeconds();
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const seconds = String(date.getSeconds()).padStart(2, '0');
+    return `${date.getHours()}:${minutes}:${seconds}`;
 }
 
 function getDataTimeString() {

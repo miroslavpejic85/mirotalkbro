@@ -88,3 +88,19 @@ test('P2P: the broadcaster relays a viewer delete under the real sender id', () 
     assert.deepEqual(removed, [{ id: 'alice', messageId: 'm1' }]);
     assert.deepEqual(sent, [{ to: 'bob', method: 'deleteMessage', action: { id: 'alice', messageId: 'm1' } }]);
 });
+
+test('Chat: message time pads minutes and seconds with a leading zero', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/utils.js'), 'utf8');
+    const getTime = (...time) => {
+        class FixedDate extends Date {
+            constructor() {
+                super(2026, 0, 1, ...time);
+            }
+        }
+        return vm.runInNewContext(`${source}; getTime()`, { Date: FixedDate });
+    };
+
+    assert.equal(getTime(3, 10, 2), '3:10:02');
+    assert.equal(getTime(3, 5, 0), '3:05:00');
+    assert.equal(getTime(15, 43, 13), '15:43:13');
+});
