@@ -1,6 +1,6 @@
 #!/bin/bash
 
-API_KEY_SECRET="mirotalkbro_default_secret"
+API_KEY_SECRET="your_api_key_secret"
 MIROTALK_URL="https://bro.mirotalk.com/api/v1/join"
 #MIROTALK_URL="http://localhost:3016/api/v1/join"
 

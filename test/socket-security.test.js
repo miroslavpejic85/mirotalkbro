@@ -228,6 +228,25 @@ test('secrets are not logged, and the admin token is still enforced', async (t) 
     }
 });
 
+test('the REST API is refused with a missing or publicly known API key', async (t) => {
+    const join = async ({ baseURL }, authorization) => {
+        const headers = { authorization, 'Content-Type': 'application/json' };
+        const res = await fetch(`${baseURL}/api/v1/join`, { method: 'POST', headers, body: '{"room":"room1"}' });
+        return { status: res.status, body: await res.json() };
+    };
+    const published = 'mirotalkbro_default_secret';
+    for (const API_KEY_SECRET of [published, '']) {
+        const app = await startApp(t, { BROADCASTING: 'p2p', API_KEY_SECRET });
+        const { status, body } = await join(app, published);
+        assert.equal(status, 403);
+        assert.match(body.error, /Set your own API_KEY_SECRET/);
+        assert.match(app.output, /WARNING: API_KEY_SECRET/);
+    }
+    const app = await startApp(t, { BROADCASTING: 'p2p' });
+    assert.equal((await join(app, API_KEY_SECRET)).status, 200);
+    assert.equal((await join(app, published)).status, 403);
+});
+
 test('a room is free again once its broadcaster has been gone for the grace period', async () => {
     const owners = new RoomOwners(20);
     assert.equal(owners.claim('room1', 'host', 'host-key'), true);

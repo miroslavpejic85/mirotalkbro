@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.5.29
+ * @version 1.5.30
  */
 
 require('dotenv').config();
@@ -110,7 +110,7 @@ const adminOnlyBroadcast = getEnvBoolean(process.env.ADMIN_ONLY_BROADCAST);
 const adminToken = process.env.ADMIN_TOKEN || 'mirotalkbro_default_admin_token';
 
 // API
-const apiKeySecret = process.env.API_KEY_SECRET || 'mirotalkbro_default_secret';
+const apiKeySecret = process.env.API_KEY_SECRET;
 const apiBasePath = '/api/v1'; // api endpoint path
 const rtmpAuthPath = `${apiBasePath}/rtmp/auth`; // MediaMTX authentication callback
 const apiDocs = host + apiBasePath + '/docs'; // api docs
@@ -432,7 +432,7 @@ app.post(`${apiBasePath}/join`, (req, res) => {
             header: redactHeaders(req.headers),
             body: req.body,
         });
-        return res.status(403).json({ error: 'Unauthorized!' });
+        return res.status(403).json({ error: api.getUnauthorizedError() });
     }
     const joinURL = api.getJoinURL(req.body);
     res.json({ join: joinURL });
@@ -736,7 +736,7 @@ function getLoggableSecurityConfig() {
             ? { baseUrlDynamic: OIDC.baseUrlDynamic, issuerBaseURL, baseURL, clientID, authRequired }
             : false,
         iceServers: getIceServers().map(({ urls }) => urls),
-        apiKeySecret: process.env.API_KEY_SECRET ? 'configured' : 'not configured, using the public default',
+        apiKeySecret: ServerApi.isOwnSecret(apiKeySecret) ? 'configured' : 'not configured, the REST API is refused',
     };
 }
 
@@ -787,6 +787,11 @@ async function startServer() {
     }
 
     server.listen(port, () => {
+        if (!ServerApi.isOwnSecret(apiKeySecret)) {
+            log.warn(
+                'WARNING: API_KEY_SECRET is unset or set to the default value. REST API requests will be rejected until you set your own (e.g. "openssl rand -hex 32")'
+            );
+        }
         if (ngrokEnabled && ngrokAuthToken) {
             ngrokStart();
         } else {
