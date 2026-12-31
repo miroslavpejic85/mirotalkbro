@@ -15,8 +15,8 @@ Thanks in advance for your support to make our products safer!
 
 ## Acknowledgements
 
-Thank you to the following people for responsibly disclosing security vulnerabilities:
+Thank you to the following people for responsibly disclosing security vulnerabilities, grouped by year of acknowledgement (most recent first):
 
-| Name                  | Contact                                                            |
-| --------------------- | ------------------------------------------------------------------ |
-| `Ugur Celik (ucsurf)` | [Website](https://uc.surf/) \| [GitHub](https://github.com/ucsurf) |
+### 2026
+
+- [Ugur Celik (ucsurf)](https://github.com/ucsurf) · [Website](https://uc.surf/)
