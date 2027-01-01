@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.5.30
+ * @version 1.5.31
  */
 
 require('dotenv').config();
@@ -701,7 +701,8 @@ function handleDisconnect(socket, reason) {
             if (broadcastID !== deferredSfuBroadcasterId) {
                 delete broadcasters[broadcastID];
             }
-            if (!isSFU) {
+            // Viewers reload on this: while shutting down the page could not be loaded, and everyone reconnects anyway
+            if (!isSFU && !shuttingDown) {
                 sendToBroadcasterViewers(socket, broadcastID, 'broadcasterDisconnect');
             }
         }

@@ -221,6 +221,8 @@ socket.on('broadcastingMode', async (mode) => {
 socket.on('offer', async (id, description, iceServers) => {
     if (broadcastingMode !== 'p2p') return;
 
+    // The broadcaster connects again when it changes source or reconnects
+    peerConnection?.close();
     peerConnection = new RTCPeerConnection({ iceServers: iceServers });
 
     handleDataChannel();

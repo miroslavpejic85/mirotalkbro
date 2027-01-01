@@ -259,3 +259,29 @@ test('a room is free again once its broadcaster has been gone for the grace peri
     await new Promise((resolve) => setTimeout(resolve, 40));
     assert.equal(owners.claim('room1', 'other', 'other-key'), true);
 });
+
+test('P2P: viewers are told that the broadcaster left, but not when the server is shutting down', async (t) => {
+    const app = await startApp(t, { BROADCASTING: 'p2p' });
+    // Sockets are closed in connection order: the viewer is still connected when its broadcaster goes
+    const join = async () => {
+        const [host, viewer] = [await connect(t, app), await connect(t, app)];
+        host.emit('broadcaster', 'room', '', 'key');
+        await host.sync();
+        viewer.emit('viewer', 'room', 'Bob');
+        await viewer.sync();
+        return { host, viewer };
+    };
+
+    const left = await join();
+    await left.host.close();
+    await syncAll(left.viewer);
+    assert.equal(left.viewer.received('broadcasterDisconnect').length, 1);
+    await left.viewer.close();
+
+    const { viewer } = await join();
+    const exited = new Promise((resolve) => app.child.on('exit', resolve));
+    app.child.kill('SIGTERM');
+    await exited;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(viewer.received('broadcasterDisconnect').length, 0);
+});

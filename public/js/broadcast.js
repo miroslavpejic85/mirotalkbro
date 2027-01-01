@@ -269,6 +269,10 @@ socket.on('broadcastingMode', async (mode) => {
         sfuResetState();
         // Re-acquire stream since old tracks may have ended
         getStream();
+    } else if (broadcastingMode === 'p2p' && broadcastStream) {
+        // P2P reconnect: the server knows this page by another id, and the viewers connect again once it is registered
+        p2pResetState();
+        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
     } else if (!broadcastStream) {
         await startBroadcasterSession();
     }
@@ -277,6 +281,16 @@ socket.on('broadcastingMode', async (mode) => {
 // =====================================================
 // P2P Mode handlers (original mesh logic)
 // =====================================================
+
+function p2pResetState() {
+    for (const id of Object.keys(peerConnections)) {
+        peerConnections[id].close();
+        delete peerConnections[id];
+        delete dataChannels[id];
+        delViewer(id, connectedViewers[id]);
+    }
+    connectedPeers.innerText = 0;
+}
 
 socket.on('answer', (id, description) => {
     if (broadcastingMode !== 'p2p') return;
@@ -350,6 +364,8 @@ socket.on('disconnectPeer', (id, username) => {
         connectedPeers.innerText = sfuViewerCount;
         return;
     }
+    // Already removed when this page reconnected
+    if (!peerConnections[id]) return;
     peerConnections[id].close();
     delete peerConnections[id];
     delete dataChannels[id];
