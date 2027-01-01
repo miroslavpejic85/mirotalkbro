@@ -57,6 +57,12 @@ const screenShareStop = document.getElementById('screenShareStop');
 const fileShareStart = document.getElementById('fileShareStart');
 const fileShareStop = document.getElementById('fileShareStop');
 const fileShareInput = document.getElementById('fileShareInput');
+const fileShareControls = document.getElementById('fileShareControls');
+const fileSharePlay = document.getElementById('fileSharePlay');
+const fileShareSeek = document.getElementById('fileShareSeek');
+const fileShareTime = document.getElementById('fileShareTime');
+const fileShareLoop = document.getElementById('fileShareLoop');
+const fileShareListen = document.getElementById('fileShareListen');
 const recordingStart = document.getElementById('recordingStart');
 const recordingStop = document.getElementById('recordingStop');
 const recordingLabel = document.getElementById('recordingLabel');
@@ -166,6 +172,9 @@ function loadBroadcasterToolTip() {
         { element: screenShareStop, text: 'Stop screen sharing', position: 'top' },
         { element: fileShareStart, text: 'Stream a video or audio file', position: 'top' },
         { element: fileShareStop, text: 'Stop file streaming', position: 'top' },
+        { element: fileSharePlay, text: 'Play / Pause', position: 'top' },
+        { element: fileShareLoop, text: 'Loop', position: 'top' },
+        { element: fileShareListen, text: 'Listen on this device (viewers always hear it)', position: 'top' },
         { element: recordingStart, text: 'Start recording', position: 'top' },
         { element: recordingStop, text: 'Stop recording', position: 'top' },
         { element: messagesOpenForm, text: 'Toggle messages', position: 'top' },
@@ -1145,6 +1154,7 @@ function updateShareButtons() {
     elementDisplay(screenShareStop, screenShareEnabled);
     elementDisplay(fileShareStart, broadcastSettings.buttons.fileShareStart && !sharing);
     elementDisplay(fileShareStop, !!fileShare);
+    fileShareControls.hidden = !fileShare;
 }
 
 // =====================================================
@@ -1205,6 +1215,8 @@ async function startFileShare(file) {
         micSource: null,
         micTrack: null,
         destination: null,
+        monitor: new Audio(), // local listening, kept apart so a speaker problem can't stall the broadcast
+        seeking: false,
         canvas: null,
         frame: null,
     };
@@ -1212,6 +1224,9 @@ async function startFileShare(file) {
     try {
         // The file audio is routed through Web Audio only (not the speakers) and mixed with the microphone
         share.fileSource = share.audioContext.createMediaElementSource(player);
+        const monitorDestination = share.audioContext.createMediaStreamDestination();
+        share.fileSource.connect(monitorDestination);
+        share.monitor.srcObject = monitorDestination.stream;
         const metadata = waitForMediaMetadata(player);
         player.src = share.url;
         await metadata;
@@ -1238,7 +1253,12 @@ async function startFileShare(file) {
         saveRecording();
         stopFileShare();
     };
+    ['play', 'pause', 'timeupdate', 'durationchange'].forEach((event) =>
+        player.addEventListener(event, updateFileShareControls)
+    );
+    ['play', 'pause'].forEach((event) => share.monitor.addEventListener(event, updateFileShareControls));
     fileShare = share;
+    updateFileShareControls();
     updateShareButtons();
     updateBackgroundControls();
     popupMessage('toast', 'File stream', `Streaming ${file.name}`, 'top');
@@ -1262,10 +1282,61 @@ function releaseFileShare(share) {
     share.player.removeAttribute('src');
     share.player.load();
     share.player.remove();
+    share.monitor.pause();
+    share.monitor.srcObject = null;
     share.micSource?.disconnect();
     share.micTrack?.stop();
     share.audioContext.close().catch(() => {});
     URL.revokeObjectURL(share.url);
+}
+
+fileSharePlay.addEventListener('click', () => {
+    if (!fileShare) return;
+    const { player } = fileShare;
+    if (player.paused) player.play().catch((error) => console.warn('File stream play error', error));
+    else player.pause();
+});
+
+fileShareSeek.addEventListener('input', () => {
+    if (!fileShare) return;
+    fileShare.seeking = true;
+    fileShare.player.currentTime = Number(fileShareSeek.value);
+});
+
+fileShareSeek.addEventListener('change', () => {
+    if (fileShare) fileShare.seeking = false;
+});
+
+fileShareLoop.addEventListener('click', () => {
+    if (!fileShare) return;
+    fileShare.player.loop = !fileShare.player.loop;
+    updateFileShareControls();
+});
+
+// Off by default: played on the speakers, the file could be picked up again by the microphone
+fileShareListen.addEventListener('click', () => {
+    if (!fileShare) return;
+    const { monitor } = fileShare;
+    if (monitor.paused) monitor.play().catch((error) => console.warn('File stream listen error', error));
+    else monitor.pause();
+});
+
+function updateFileShareControls() {
+    if (!fileShare) return;
+    const { player, monitor, seeking } = fileShare;
+    const listening = !monitor.paused;
+    const duration = Number.isFinite(player.duration) ? player.duration : 0;
+    const time = `${formatMediaTime(player.currentTime)} / ${formatMediaTime(duration)}`;
+    fileSharePlay.firstElementChild.className = player.paused ? 'fas fa-play' : 'fas fa-pause';
+    fileSharePlay.setAttribute('aria-label', player.paused ? 'Play file' : 'Pause file');
+    fileShareLoop.setAttribute('aria-pressed', String(player.loop));
+    fileShareListen.firstElementChild.className = listening ? 'fas fa-volume-high' : 'fas fa-volume-xmark';
+    fileShareListen.setAttribute('aria-pressed', String(listening));
+    fileShareSeek.disabled = !duration;
+    fileShareSeek.max = duration;
+    if (!seeking) fileShareSeek.value = player.currentTime;
+    fileShareSeek.setAttribute('aria-valuetext', time);
+    fileShareTime.textContent = time;
 }
 
 function waitForMediaMetadata(media) {
@@ -1313,7 +1384,7 @@ function composeFileShareStream(stream) {
     share.micTrack = micTrack;
     share.micSource?.disconnect();
     share.micSource = null;
-    share.fileSource.disconnect();
+    if (share.destination) share.fileSource.disconnect(share.destination);
     share.destination = share.audioContext.createMediaStreamDestination();
     share.fileSource.connect(share.destination);
     if (micTrack) {
@@ -1334,7 +1405,8 @@ function composeFileShareStream(stream) {
 
 function captureFileVideoTrack(share) {
     const { player } = share;
-    if (typeof player.captureStream === 'function') {
+    // Firefox sends no frames while the file is paused, so viewers joining then would see black
+    if (typeof player.captureStream === 'function' && result.engine.name !== 'Gecko') {
         const captured = player.captureStream();
         captured.getAudioTracks().forEach((track) => track.stop());
         const videoTrack = captured.getVideoTracks()[0];
@@ -2265,6 +2337,7 @@ function configureRtmpModeratorUi() {
         screenShareStop,
         fileShareStart,
         fileShareStop,
+        fileShareControls,
         recordingStart,
         recordingStop,
         togglePIP,
@@ -2489,6 +2562,7 @@ function applyAudioOutput(sinkId) {
     viewersTable.querySelectorAll('video, audio').forEach((viewerMedia) => {
         setMediaSink(viewerMedia, sinkId);
     });
+    setMediaSink(fileShare?.monitor, sinkId);
 }
 
 function handleMediaDeviceError(error) {

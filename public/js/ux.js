@@ -10,7 +10,7 @@
     // Auto-hide controls on inactivity (broadcast/viewer)
     // =====================================================
 
-    const controlBars = document.querySelectorAll('.broadcast-buttons, .viewer-buttons');
+    const controlBars = document.querySelectorAll('.broadcast-buttons, .viewer-buttons, .file-share-controls');
     const headers = document.querySelectorAll('.broadcast-header, .viewer-header');
     let hideTimer = null;
     let controlsVisible = true;

@@ -92,6 +92,71 @@
     font-size: var(--font-sm);
 }
 
+/* Playback controls of the streamed file */
+.file-share-controls {
+    position: absolute;
+    z-index: 4;
+    left: 0;
+    right: 0;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    box-sizing: border-box;
+    width: min(560px, calc(100% - 24px));
+    margin: 0 auto;
+    padding: 4px 6px;
+    color: var(--text-color);
+    background: color-mix(in srgb, var(--surface-color) 92%, transparent);
+    border: var(--border);
+    border-radius: var(--border-radius-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+.file-share-controls[hidden] {
+    display: none;
+}
+
+.file-share-controls button {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.file-share-controls button:hover {
+    background: var(--surface-hover);
+    transform: none;
+}
+
+.file-share-controls button[aria-pressed='false'] {
+    color: var(--text-secondary);
+}
+
+.file-share-controls button[aria-pressed='true'] {
+    color: var(--accent-color);
+    background: var(--accent-soft);
+}
+
+.file-share-controls input[type='range'] {
+    flex: 1 1 auto;
+    min-width: 40px;
+    margin: 0;
+    accent-color: var(--accent-color);
+    cursor: pointer;
+}
+
+.file-share-time {
+    flex: 0 0 auto;
+    padding: 0 var(--space-xs);
+    font-size: var(--font-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 /* Settings: few short options in one row (radio buttons) */
 .segmented-control {
     display: flex;

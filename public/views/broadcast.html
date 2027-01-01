@@ -61,6 +61,30 @@
                     <div class="spinner"></div>
                     <span>Reconnecting...</span>
                 </div>
+                <div
+                    id="fileShareControls"
+                    class="file-share-controls"
+                    role="group"
+                    aria-label="File playback controls"
+                    hidden
+                >
+                    <button id="fileSharePlay" type="button" aria-label="Pause file">
+                        <i class="fas fa-pause" aria-hidden="true"></i>
+                    </button>
+                    <input id="fileShareSeek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Seek" />
+                    <span id="fileShareTime" class="file-share-time">0:00 / 0:00</span>
+                    <button id="fileShareLoop" type="button" aria-label="Loop file" aria-pressed="false">
+                        <i class="fas fa-repeat" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        id="fileShareListen"
+                        type="button"
+                        aria-label="Listen to the file on this device"
+                        aria-pressed="false"
+                    >
+                        <i class="fas fa-volume-xmark" aria-hidden="true"></i>
+                    </button>
+                </div>
             </main>
             <label id="recordingLabel" class="rec-indicator pulse" role="status"
                 >REC <span id="recordingTime">0S</span></label

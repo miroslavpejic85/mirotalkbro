@@ -127,7 +127,8 @@ Use the **Stream file** button in the broadcaster controls to broadcast a local 
 - **Video files** replace the camera, their audio is mixed with your microphone.
 - **Audio files** keep the camera on and mix the file audio with your microphone.
 - The mic button mutes only your microphone, the file audio keeps playing.
-- When the file ends, or you click stop, the broadcast switches back to the camera.
+- The bar over the video has play/pause, seek, **loop**, and a speaker button to hear the file on your device (off by default, viewers always hear it).
+- When the file ends (without loop), or you click stop, the broadcast switches back to the camera.
 
 Hide the button with `broadcastSettings.buttons.fileShareStart: false` in `public/js/config.js`.
 
