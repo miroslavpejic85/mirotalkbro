@@ -118,6 +118,17 @@ Effects are processed in the broadcaster's browser and appear in the preview, P2
 </details>
 
 <details>
+<summary>🔌 P2P broadcasts survive server restarts</summary>
+
+<br/>
+
+With `BROADCASTING=p2p`, audio, video, screen sharing, and chat flow directly between the broadcaster and the viewers, so a running broadcast continues while the server is down (restart, update, network issue). A small notice is shown, and everyone reconnects by themselves once the server is back, without interrupting the media.
+
+While the server is down nobody new can join, and viewers relayed by a TURN server also need that TURN server to stay up: keep it separate from the app if you restart them together. With `BROADCASTING=sfu` the media goes through the server, so it stops and resumes with it.
+
+</details>
+
+<details>
 <summary>🎬 File streaming</summary>
 
 <br/>

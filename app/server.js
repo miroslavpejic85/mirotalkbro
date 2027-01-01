@@ -7,7 +7,7 @@
  * @link    Live demo: https://bro.mirotalk.com
  * @license Open source: AGPLv3 | Commercial/closed source (official channel): https://docs.mirotalk.com/sites/bro/
  * @author  Miroslav Pejic - miroslav.pejic.85@gmail.com
- * @version 1.5.33
+ * @version 1.5.34
  */
 
 require('dotenv').config();
@@ -37,6 +37,7 @@ const packageJson = require('../package.json');
 const logs = require('./logs');
 const { getIceServers } = require('./iceServers');
 const { applySantaHatSection } = require('./santaHat');
+const { keepPeerId, isConnectionLost } = require('./peerSession');
 const log = new logs('server');
 
 // No prototype: the keys can come from clients (e.g. '__proto__')
@@ -498,6 +499,8 @@ function notFound(res) {
 
 // Socket.io
 io.sockets.on('error', (e) => log.error(e));
+// P2P: the peers recognize who reconnects by its id, and keep the media that never stopped flowing
+if (!isSFU) io.use(keepPeerId(io));
 io.sockets.on('connection', (socket) => {
     // Inform client of the broadcasting mode on connect
     socket.emit('broadcastingMode', broadcastingMode);
@@ -557,9 +560,9 @@ io.sockets.on('connection', (socket) => {
             if (!authorizeBroadcaster(socket, broadcastID, token, key, respond)) return;
             handleBroadcaster(socket, broadcastID);
         });
-        onSafe(socket, 'viewer', ([broadcastID, username]) => {
+        onSafe(socket, 'viewer', ([broadcastID, username, isMediaAlive]) => {
             if (!isRoomId(broadcastID)) return;
-            handleViewer(socket, broadcastID, sanitizeUsername(username));
+            handleViewer(socket, broadcastID, sanitizeUsername(username), isMediaAlive === true);
         });
         onSafe(socket, 'offer', ([id, message]) => {
             if (!isBroadcasterOf(socket.id, id)) return;
@@ -652,7 +655,7 @@ function handleBroadcaster(socket, broadcastID) {
     sendToBroadcasterViewers(socket, broadcastID, 'broadcaster');
 }
 
-function handleViewer(socket, broadcastID, username) {
+function handleViewer(socket, broadcastID, username, isMediaAlive) {
     // No socket.id in viewers init
     if (!(socket.id in viewers)) viewers[socket.id] = {};
     viewers[socket.id]['broadcastID'] = broadcastID;
@@ -660,7 +663,7 @@ function handleViewer(socket, broadcastID, username) {
     log.debug('Viewers', viewers);
     // From Viewers socket emit to specified broadcaster.id
     if (broadcasters[broadcastID]) {
-        socket.to(broadcasters[broadcastID]).emit('viewer', socket.id, getIceServers(), username);
+        socket.to(broadcasters[broadcastID]).emit('viewer', socket.id, getIceServers(), username, isMediaAlive);
     }
 }
 
@@ -680,16 +683,20 @@ function handleViewerSfu(socket, broadcastID, username) {
 function handleDisconnect(socket, reason) {
     let isViewer = false;
     let isBroadcaster = false;
+    // P2P: the other side keeps the media flowing while this one reconnects
+    const connectionLost = !isSFU && isConnectionLost(socket, reason);
+    // While shutting down nobody left: everyone reconnects, and a page could not even be loaded
+    const notifyPeers = isSFU || !shuttingDown;
 
     // In SFU mode, let mediasoup handler clean up transports/consumers
     const deferredSfuBroadcasterId = isSFU ? sfuHandler.handleSfuDisconnect(socket, broadcasters, viewers, io) : null;
 
     // Check if socket disconnected is a viewer, if so, delete it from the viewers list and update the broadcaster
     if (socket.id in viewers) {
-        if (viewers[socket.id]['broadcastID'] in broadcasters) {
+        if (notifyPeers && viewers[socket.id]['broadcastID'] in broadcasters) {
             socket
                 .to(broadcasters[viewers[socket.id]['broadcastID']])
-                .emit('disconnectPeer', socket.id, viewers[socket.id]['username']);
+                .emit('disconnectPeer', socket.id, viewers[socket.id]['username'], connectionLost);
         }
         delete viewers[socket.id];
         isViewer = true;
@@ -701,9 +708,8 @@ function handleDisconnect(socket, reason) {
             if (broadcastID !== deferredSfuBroadcasterId) {
                 delete broadcasters[broadcastID];
             }
-            // Viewers reload on this: while shutting down the page could not be loaded, and everyone reconnects anyway
-            if (!isSFU && !shuttingDown) {
-                sendToBroadcasterViewers(socket, broadcastID, 'broadcasterDisconnect');
+            if (!isSFU && notifyPeers) {
+                sendToBroadcasterViewers(socket, broadcastID, 'broadcasterDisconnect', connectionLost);
             }
         }
     }
@@ -718,10 +724,10 @@ function handleDisconnect(socket, reason) {
     });
 }
 
-function sendToBroadcasterViewers(socket, broadcastID, message) {
+function sendToBroadcasterViewers(socket, broadcastID, message, ...args) {
     // From Broadcaster socket emit to all viewers connected to a specified broadcaster.id
     for (let id in viewers) {
-        if (viewers[id]['broadcastID'] == broadcastID) socket.to(id).emit(message);
+        if (viewers[id]['broadcastID'] == broadcastID) socket.to(id).emit(message, ...args);
     }
 }
 

@@ -228,9 +228,11 @@ myName.innerText = username;
 const connectedViewers = {};
 const peerConnections = {};
 const dataChannels = {};
+const absentViewers = new Set(); // P2P: no signaling with them (they or I am offline), but the media can still flow
 
 let dataChannel;
 let broadcastingMode = 'p2p'; // Will be set by server
+let myPeerId = null; // socket.id, which is undefined while offline
 
 // SFU mode state
 let sfuDevice = null;
@@ -242,12 +244,18 @@ let sfuConsumers = new Map(); // producerId -> consumer
 let sfuViewerCount = 0;
 let isRtmpControlOnly = false;
 
-const socket = io.connect(window.location.origin);
+// The session key is a secret: in P2P the server derives from it the same socket.id at each connection
+const socket = io.connect(window.location.origin, { auth: { sessionKey: getUUID4() } });
 const reconnectingOverlay = document.getElementById('reconnectingOverlay');
+
+socket.on('connect', () => {
+    myPeerId = socket.id;
+});
 
 socket.on('disconnect', () => {
     console.log('Socket disconnected, waiting for reconnect...');
-    if (reconnectingOverlay) reconnectingOverlay.classList.add('active');
+    Object.keys(peerConnections).forEach(p2pSetViewerAbsent);
+    showReconnecting(reconnectingOverlay, p2pHasLiveViewers());
     if (isRtmpControlOnly) sfuResetState();
 });
 
@@ -261,7 +269,7 @@ socket.on('broadcasterRejected', (reason) => {
 
 // Server tells us which mode to use
 socket.on('broadcastingMode', async (mode) => {
-    if (reconnectingOverlay) reconnectingOverlay.classList.remove('active');
+    hideReconnecting(reconnectingOverlay);
     broadcastingMode = mode;
     console.log('Broadcasting mode:', broadcastingMode);
 
@@ -279,9 +287,8 @@ socket.on('broadcastingMode', async (mode) => {
         // Re-acquire stream since old tracks may have ended
         getStream();
     } else if (broadcastingMode === 'p2p' && broadcastStream) {
-        // P2P reconnect: the server knows this page by another id, and the viewers connect again once it is registered
-        p2pResetState();
-        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
+        // P2P reconnect: the viewers join again once this page is registered, resuming the media that is still alive
+        p2pRegisterBroadcaster();
     } else if (!broadcastStream) {
         await startBroadcasterSession();
     }
@@ -291,22 +298,65 @@ socket.on('broadcastingMode', async (mode) => {
 // P2P Mode handlers (original mesh logic)
 // =====================================================
 
-function p2pResetState() {
-    for (const id of Object.keys(peerConnections)) {
-        peerConnections[id].close();
-        delete peerConnections[id];
-        delete dataChannels[id];
-        delViewer(id, connectedViewers[id]);
+// Called also at each source change: the viewers join again and get the new tracks
+function p2pRegisterBroadcaster() {
+    absentViewers.forEach(p2pReplaceTracks);
+    // Nothing is queued while offline: reconnecting registers again
+    if (socket.connected) socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
+}
+
+// A viewer that can't negotiate a new connection now still gets the new source
+function p2pReplaceTracks(id) {
+    const tracks = video.srcObject.getTracks();
+    for (const sender of peerConnections[id].getSenders()) {
+        const index = tracks.findIndex((track) => track.kind === sender.track?.kind);
+        if (index === -1) continue;
+        const [track] = tracks.splice(index, 1);
+        if (track !== sender.track) sender.replaceTrack(track).catch((e) => console.error(e));
     }
-    connectedPeers.innerText = 0;
+}
+
+function p2pIsViewerAlive(id) {
+    return (
+        ['connected', 'disconnected'].includes(peerConnections[id]?.connectionState) &&
+        ['connecting', 'open'].includes(dataChannels[id]?.readyState)
+    );
+}
+
+function p2pHasLiveViewers() {
+    return Object.values(peerConnections).some((peerConnection) => peerConnection.connectionState === 'connected');
+}
+
+// The connection works and already sends the current source
+function p2pCanResumeViewer(id) {
+    if (!p2pIsViewerAlive(id) || peerConnections[id].connectionState !== 'connected') return false;
+    const sent = peerConnections[id].getSenders().flatMap((sender) => sender.track ?? []);
+    const tracks = video.srcObject.getTracks();
+    return sent.length === tracks.length && tracks.every((track) => sent.includes(track));
+}
+
+// Keep its media flowing until it joins again, or its connection ends
+function p2pSetViewerAbsent(id) {
+    if (!p2pIsViewerAlive(id)) return p2pRemoveViewer(id);
+    absentViewers.add(id);
+}
+
+function p2pRemoveViewer(id) {
+    absentViewers.delete(id);
+    peerConnections[id].close();
+    delete peerConnections[id];
+    delete dataChannels[id];
+    delViewer(id, connectedViewers[id]);
+    connectedPeers.innerText = Object.keys(peerConnections).length;
+    if (!socket.connected) showReconnecting(reconnectingOverlay, p2pHasLiveViewers());
 }
 
 socket.on('answer', (id, description) => {
     if (broadcastingMode !== 'p2p') return;
-    peerConnections[id].setRemoteDescription(description);
+    peerConnections[id]?.setRemoteDescription(description).catch((e) => console.error(e));
 });
 
-socket.on('viewer', (id, iceServers, username) => {
+socket.on('viewer', (id, iceServers, username, isMediaAlive) => {
     if (broadcastingMode === 'sfu') {
         // SFU mode: skip if already tracked (e.g. from sfuExistingViewers)
         if (connectedViewers[id]) return;
@@ -321,7 +371,11 @@ socket.on('viewer', (id, iceServers, username) => {
         return;
     }
 
+    absentViewers.delete(id);
+    if (isMediaAlive && p2pCanResumeViewer(id)) return console.log('Viewer resumed', { id, username });
+
     // P2P mode: original logic
+    peerConnections[id]?.close();
     const peerConnection = new RTCPeerConnection({ iceServers: iceServers });
     peerConnections[id] = peerConnection;
 
@@ -339,6 +393,9 @@ socket.on('viewer', (id, iceServers, username) => {
             connectionStatus: event.currentTarget.connectionState,
             signalingState: event.currentTarget.signalingState,
         });
+        if (peerConnections[id] !== peerConnection) return;
+        if (peerConnection.connectionState === 'failed' && absentViewers.has(id)) return p2pRemoveViewer(id);
+        if (!socket.connected) showReconnecting(reconnectingOverlay, p2pHasLiveViewers());
     };
 
     const stream = video.srcObject;
@@ -363,10 +420,10 @@ socket.on('viewer', (id, iceServers, username) => {
 
 socket.on('candidate', (id, candidate) => {
     if (broadcastingMode !== 'p2p') return;
-    peerConnections[id].addIceCandidate(new RTCIceCandidate(candidate)).catch((e) => console.error(e));
+    peerConnections[id]?.addIceCandidate(new RTCIceCandidate(candidate)).catch((e) => console.error(e));
 });
 
-socket.on('disconnectPeer', (id, username) => {
+socket.on('disconnectPeer', (id, username, connectionLost) => {
     if (broadcastingMode === 'sfu') {
         sfuViewerCount = Math.max(0, sfuViewerCount - 1);
         delViewer(id, username);
@@ -375,11 +432,7 @@ socket.on('disconnectPeer', (id, username) => {
     }
     // Already removed when this page reconnected
     if (!peerConnections[id]) return;
-    peerConnections[id].close();
-    delete peerConnections[id];
-    delete dataChannels[id];
-    delViewer(id, username);
-    connectedPeers.innerText = Object.keys(peerConnections).length;
+    connectionLost ? p2pSetViewerAbsent(id) : p2pRemoveViewer(id);
 });
 
 // SFU mode: restore existing viewers when broadcaster reconnects
@@ -792,7 +845,8 @@ function socketRequest(event, data) {
 // =====================================================
 
 function handleDataChannels(id) {
-    dataChannels[id] = peerConnections[id].createDataChannel('mt_bro_dc');
+    const channel = peerConnections[id].createDataChannel('mt_bro_dc');
+    dataChannels[id] = channel;
     dataChannels[id].binaryType = 'arraybuffer'; // blob
     dataChannels[id].onopen = (event) => {
         console.log('DataChannels open', event);
@@ -800,6 +854,8 @@ function handleDataChannels(id) {
     };
     dataChannels[id].onclose = (event) => {
         console.log('DataChannels close', event);
+        // The viewer left, but without signaling nobody else can tell
+        if (dataChannels[id] === channel && absentViewers.has(id)) p2pRemoveViewer(id);
     };
     dataChannels[id].onerror = (event) => {
         console.log('DataChannel error', event);
@@ -1505,7 +1561,7 @@ function sendBroadcasterMessage() {
     }
     if (messageInput.value.trim() === '') return;
     const action = {
-        id: socket.id,
+        id: myPeerId,
         messageId: getUUID4(),
         username: username,
         message: messageInput.value,
@@ -1826,7 +1882,10 @@ function handleDisconnectPeer(buttonId, peerId, peerName) {
             hideClass: { popup: 'animate__animated animate__fadeOutUp' },
         }).then((result) => {
             if (result.isConfirmed) {
-                socket.emit('disconnectViewer', broadcastID, peerId);
+                // The server can't reach an absent viewer
+                absentViewers.has(peerId)
+                    ? sendToViewersDataChannel('disconnect', {}, peerId)
+                    : socket.emit('disconnectViewer', broadcastID, peerId);
             }
         });
     });
@@ -2460,7 +2519,7 @@ async function gotStream(stream, requestId) {
     if (broadcastingMode === 'sfu') {
         sfuStartBroadcast(stream);
     } else {
-        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
+        p2pRegisterBroadcaster();
     }
 }
 
@@ -2483,7 +2542,7 @@ function gotScreenStream(stream, requestId) {
     if (broadcastingMode === 'sfu') {
         sfuStartBroadcast(newStream);
     } else {
-        socket.emit('broadcaster', broadcastID, adminToken, broadcasterKey);
+        p2pRegisterBroadcaster();
     }
 }
 
@@ -2625,6 +2684,11 @@ function gotDevices(deviceInfos) {
 // =====================================================
 // Handle window exit
 // =====================================================
+
+// iOS Safari has no beforeunload, and a closed page would look like a lost connection
+window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) socket.close();
+});
 
 window.onbeforeunload = () => {
     saveRecording();

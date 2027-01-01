@@ -701,6 +701,25 @@ function makeDraggable(element, dragObj) {
     }
 }
 
+/**
+ * Signaling lost. In P2P the media does not need the server: while it flows show a small notice, not the full overlay
+ * @param {HTMLElement} overlay
+ * @param {boolean} isMediaAlive
+ */
+function showReconnecting(overlay, isMediaAlive) {
+    if (!overlay) return;
+    const text = isMediaAlive ? 'Reconnecting to the server. The broadcast continues.' : 'Reconnecting...';
+    const label = overlay.querySelector('span');
+    // Announced by the screen readers at each change
+    if (label.textContent !== text) label.textContent = text;
+    overlay.classList.toggle('compact', isMediaAlive);
+    overlay.classList.add('active');
+}
+
+function hideReconnecting(overlay) {
+    overlay?.classList.remove('active');
+}
+
 function hideElement(element) {
     if (!element.classList.contains('hidden')) {
         element.classList.add('hidden');

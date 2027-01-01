@@ -818,6 +818,31 @@ td button:hover {
     letter-spacing: 0.3px;
 }
 
+/* The media keeps flowing underneath */
+.reconnecting-overlay.compact {
+    top: 12px;
+    bottom: auto;
+    flex-direction: row;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    margin-inline: auto;
+    padding: 8px 14px;
+    border-radius: 999px;
+    pointer-events: none;
+}
+
+.reconnecting-overlay.compact .spinner {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    border-width: 2px;
+}
+
+.reconnecting-overlay.compact span {
+    font-size: 13px;
+    line-height: 1.3;
+}
+
 @keyframes spin {
     to {
         transform: rotate(360deg);
