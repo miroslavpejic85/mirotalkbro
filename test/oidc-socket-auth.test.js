@@ -194,6 +194,22 @@ test('OIDC_AUTH_REQUIRED=true rejects unauthenticated Socket.IO handshakes', asy
     assert.equal(await websocketHandshakeStatus(baseURL, cookie), 101);
 });
 
+// Anyone can run an app with the secret that was published in .env.template, and log in there
+test('a session made with the published SESSION_SECRET is refused', async (t) => {
+    const env = { OIDC_AUTH_REQUIRED: 'true', SESSION_SECRET: 'mirotalk-bro-oidc-secret' };
+    const [baseURL, attackerURL] = [await startApp(t, env), await startApp(t, env)];
+
+    const forged = await login(attackerURL);
+    assert.equal((await handshake(baseURL, forged)).status, 403);
+    const page = await fetch(`${baseURL}/broadcast?id=room1&name=a`, {
+        redirect: 'manual',
+        headers: { cookie: forged },
+    });
+    assert.equal(page.status, 302);
+
+    assert.equal((await handshake(baseURL, await login(baseURL))).status, 200);
+});
+
 test('sessions are accepted when the OIDC base URL is dynamic', async (t) => {
     const baseURL = await startApp(t, (url) => ({
         OIDC_AUTH_REQUIRED: 'true',

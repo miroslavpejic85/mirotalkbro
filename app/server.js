@@ -30,7 +30,16 @@ const swaggerDocument = yaml.load(fs.readFileSync(path.join(__dirname, '/api/swa
 
 const { applyEmbedHeaders, embedAllowedOrigins, embedCsp } = require('./middleware/embedHeaders');
 const { createOidcSessionCheck } = require('./middleware/oidcSocketAuth');
-const { isValidToken, onSafe, sanitizeUsername, redactUrl, redactHeaders, RoomOwners } = require('./security');
+const {
+    isSafeSessionSecret,
+    getSessionSecret,
+    isValidToken,
+    onSafe,
+    sanitizeUsername,
+    redactUrl,
+    redactHeaders,
+    RoomOwners,
+} = require('./security');
 
 const packageJson = require('../package.json');
 
@@ -189,7 +198,7 @@ const OIDC = {
         clientSecret: process.env.OIDC_CLIENT_SECRET,
         idTokenSigningAlg: (process.env.OIDC_ID_TOKEN_SIGNING_ALG || '').trim() || 'RS256',
         baseURL: process.env.OIDC_BASE_URL,
-        secret: process.env.SESSION_SECRET,
+        secret: getSessionSecret(process.env.SESSION_SECRET),
         authorizationParams: {
             response_type: 'code',
             scope: 'openid profile email',
@@ -203,6 +212,12 @@ const OIDC = {
         },
     },
 };
+
+if (OIDC.enabled && !isSafeSessionSecret(process.env.SESSION_SECRET)) {
+    log.warn(
+        'SESSION_SECRET is missing or publicly known: using a random one, users must log in again after a restart'
+    );
+}
 
 const OIDCAuth = function (req, res, next) {
     if (OIDC.enabled) {

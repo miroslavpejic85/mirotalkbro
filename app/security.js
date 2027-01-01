@@ -8,6 +8,16 @@ const log = new logs('security');
 // How long a room stays reserved for its broadcaster after a disconnect (page refresh, network drop)
 const OWNER_GRACE_PERIOD_MS = 30000;
 
+// Published in .env.template: anyone could forge a login session with it
+const DEFAULT_SESSION_SECRET = 'mirotalk-bro-oidc-secret';
+
+const isSafeSessionSecret = (secret) => !!secret?.trim() && secret.trim() !== DEFAULT_SESSION_SECRET;
+
+// The configured SESSION_SECRET, or a random one (sessions end at restart) if missing or publicly known
+function getSessionSecret(secret) {
+    return isSafeSessionSecret(secret) ? secret : crypto.randomBytes(32).toString('hex');
+}
+
 // HMAC-based constant-time token comparison (avoids length and timing leaks)
 function isValidToken(provided, expected) {
     if (typeof provided !== 'string') return false;
@@ -85,4 +95,13 @@ class RoomOwners {
     }
 }
 
-module.exports = { isValidToken, onSafe, sanitizeUsername, redactUrl, redactHeaders, RoomOwners };
+module.exports = {
+    isSafeSessionSecret,
+    getSessionSecret,
+    isValidToken,
+    onSafe,
+    sanitizeUsername,
+    redactUrl,
+    redactHeaders,
+    RoomOwners,
+};
