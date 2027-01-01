@@ -412,11 +412,8 @@
 }
 
 .role-copy small {
-    overflow: hidden;
     color: var(--text-secondary);
     font-size: 0.72rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .role-actions button {
@@ -433,6 +430,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+.role-cta button {
+    flex: 1;
 }
 
 /* Match the height of the adjacent button */
@@ -463,6 +464,14 @@
 
 .role-actions .secondary-action:hover {
     background: var(--surface-hover);
+}
+
+/* The two-column layout leaves too little room for the role text beside the buttons */
+@media (min-width: 861px) and (max-width: 1240px) {
+    .role-actions {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
 }
 
 @media (max-width: 860px) {
@@ -553,7 +562,6 @@
     }
 
     .role-cta button {
-        flex: 1;
         margin-bottom: 0;
     }
 
